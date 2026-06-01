@@ -1,6 +1,7 @@
 import type { Balance } from '../config/balance';
 import { createClient } from './client';
 import type { GameState } from './gamestate';
+import { effectiveRevenuePerPayment } from './selectors';
 
 /**
  * Avance la simulation d'un pas de dt SECONDES.
@@ -72,8 +73,10 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   s.billingTimerSec += dt;
   while (s.billingTimerSec >= b.revenue.billingCycleSec) {
     s.billingTimerSec -= b.revenue.billingCycleSec;
+    // Le montant intègre les bonus cumulés des paliers d'amélioration MVP.
+    const cashPerPayment = effectiveRevenuePerPayment(s, b);
     for (const c of s.clients) {
-      r.cash += s.mvpRevenuePerPayment;
+      r.cash += cashPerPayment;
       c.paymentsRemaining -= 1;
     }
     s.clients = s.clients.filter((c) => c.paymentsRemaining > 0);

@@ -17,6 +17,7 @@ export type Command =
   | { kind: 'unassign'; employeeId: number }
   | { kind: 'recruit'; profile: EmployeeProfile; zoneId: number }
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
+  | { kind: 'upgradeMvp' }
   | { kind: 'relocate' };
 
 export interface CommandResult {
@@ -42,9 +43,22 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return recruit(s, cmd.profile, cmd.zoneId, b);
     case 'launchMvp':
       return launchMvp(s, cmd.mvpType, b);
+    case 'upgradeMvp':
+      return upgradeMvp(s, b);
     case 'relocate':
       return relocate(s, b);
   }
+}
+
+function upgradeMvp(s: GameState, b: Balance): CommandResult {
+  if (!s.flags.mvpLaunched) return fail('Lancez d’abord le MVP');
+  const upgrades = b.product.upgrades;
+  if (s.flags.mvpUpgradeLevel >= upgrades.length) return fail('Toutes les améliorations sont acquises');
+  const next = upgrades[s.flags.mvpUpgradeLevel];
+  if (s.resources.tech < next.techCost) return fail('TECH insuffisante');
+  s.resources.tech -= next.techCost;
+  s.flags.mvpUpgradeLevel += 1;
+  return ok();
 }
 
 function buildZone(s: GameState, pos: GridPos, type: ZoneType, b: Balance): CommandResult {

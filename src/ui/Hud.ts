@@ -5,6 +5,7 @@ import type { GameState } from '../core/gamestate';
 import {
   burnRate,
   canLaunchMvp,
+  effectiveRevenuePerPayment,
   isBrandDecaying,
   netCashPerSec,
   population,
@@ -148,6 +149,8 @@ export class Hud {
     const managerCantAfford = cash < p.manager.cashCost;
     const headOfCantAfford = cash < p.headOf.cashCost || brand < p.headOf.brandCost;
 
+    const upgradeSection = zone.type === 'engineering' ? this.mvpUpgradeSectionHtml(s) : '';
+
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>${zoneLabel} · Recruter</h2>
@@ -172,6 +175,7 @@ export class Hud {
             <span class="cost">${p.headOf.cashCost} $ + ${p.headOf.brandCost} ◆</span>
           </button>
           ${popFull ? '<p class="warn-inline">Plafond de population atteint</p>' : ''}
+          ${upgradeSection}
           <button id="zone-cancel">Annuler</button>
         </div>
       </div>
@@ -186,6 +190,7 @@ export class Hud {
         this.closeOverlay();
       });
     });
+    if (zone.type === 'engineering') this.wireMvpUpgradeTiers();
     document.getElementById('zone-cancel')?.addEventListener('click', () => this.closeOverlay());
     this.overlayEl.classList.add('active');
   }
@@ -193,12 +198,15 @@ export class Hud {
   private renderOccupiedZoneMenu(zone: Zone, occupant: Employee, zoneLabel: string): void {
     const profileLabel = this.profileLabel(occupant.profile);
     const mult = occupant.productionMultiplier;
+    const upgradeSection = zone.type === 'engineering' ? this.mvpUpgradeSectionHtml(this.lastState) : '';
+
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>${zoneLabel} · ${profileLabel}</h2>
         <p>Production ×${mult}${occupant.salaryPerSec > 0 ? ` · Salaire ${occupant.salaryPerSec} $/s` : ''}</p>
         <div class="options">
           <button id="zone-free">Libérer l'employé → banc</button>
+          ${upgradeSection}
           <button id="zone-cancel">Annuler</button>
         </div>
       </div>
@@ -207,8 +215,62 @@ export class Hud {
       this.dispatch({ kind: 'unassign', employeeId: occupant.id });
       this.closeOverlay();
     });
+    if (zone.type === 'engineering') this.wireMvpUpgradeTiers();
     document.getElementById('zone-cancel')?.addEventListener('click', () => this.closeOverlay());
     this.overlayEl.classList.add('active');
+  }
+
+  /**
+   * HTML d'une section "Améliorer le MVP" à injecter dans le menu d'une zone
+   * Engineering (occupée OU vide). Chaque palier coûte de la TECH et ajoute
+   * un bonus cumulatif au revenu par versement client (s'applique au-dessus
+   * du revenu de base du MVP choisi).
+   */
+  private mvpUpgradeSectionHtml(s: GameState | null): string {
+    if (!s) return '';
+    const b = this.balance;
+    const upgrades = b.product.upgrades;
+    const level = s.flags.mvpUpgradeLevel;
+    const launched = s.flags.mvpLaunched;
+    const eff = launched ? effectiveRevenuePerPayment(s, b) : 0;
+
+    const header = `
+      <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:2px;">
+        <strong style="font-size:13px;">Améliorer le MVP</strong>
+        <p style="margin:2px 0 6px;font-size:11px;color:var(--muted);">
+          ${launched ? `Prix par versement actuel : ${eff} $` : 'Lancez d’abord le MVP pour acheter des paliers'}
+        </p>
+      </div>`;
+
+    const tiers = upgrades.map((u, i) => {
+      let label: string;
+      let disabled: boolean;
+      if (i < level) {
+        label = `Palier ${i + 1} — Acquis ✓`;
+        disabled = true;
+      } else if (!launched || i > level) {
+        label = `Palier ${i + 1} — ${i > level ? 'Verrouillé' : 'Indisponible'}`;
+        disabled = true;
+      } else {
+        // i === level && launched : palier disponible à l'achat.
+        label = `Palier ${i + 1} — Acheter`;
+        disabled = s.resources.tech < u.techCost;
+      }
+      return `<button class="zone-eng" data-upgrade-tier="${i}" ${disabled ? 'disabled' : ''}>
+        ${label} <span class="cost">${u.techCost} TECH · +${u.revenuePerPaymentBonus} $/versement</span>
+      </button>`;
+    }).join('');
+
+    return header + tiers;
+  }
+
+  private wireMvpUpgradeTiers(): void {
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-upgrade-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.dispatch({ kind: 'upgradeMvp' });
+        this.closeOverlay();
+      });
+    });
   }
 
   openMvpModal(): void {
@@ -346,14 +408,14 @@ export class Hud {
       if (salaryTotal > 0) {
         const nextSal = Math.ceil(secondsToNextPayroll(s, b));
         if (nextSal <= nextPay) {
-          this.statusEl.textContent = `Paie dans ${nextSal}s (−${salaryTotal} $) · Clients dans ${nextPay}s (+${s.clients.length * s.mvpRevenuePerPayment} $)`;
+          this.statusEl.textContent = `Paie dans ${nextSal}s (−${salaryTotal} $) · Clients dans ${nextPay}s (+${s.clients.length * effectiveRevenuePerPayment(s, b)} $)`;
           this.statusEl.style.color = salaryTotal > s.resources.cash ? 'var(--bad)' : 'var(--warn)';
         } else {
-          this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${s.clients.length * s.mvpRevenuePerPayment} $)`;
+          this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${s.clients.length * effectiveRevenuePerPayment(s, b)} $)`;
           this.statusEl.style.color = 'var(--good)';
         }
       } else {
-        this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${s.clients.length * s.mvpRevenuePerPayment} $)`;
+        this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${s.clients.length * effectiveRevenuePerPayment(s, b)} $)`;
         this.statusEl.style.color = 'var(--good)';
       }
     } else {

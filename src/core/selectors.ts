@@ -21,12 +21,24 @@ export function clientCount(s: GameState): number {
 }
 
 /**
+ * Montant CASH effectivement payé par un client à chaque versement, après
+ * application cumulative des paliers d'amélioration MVP déjà acquis.
+ */
+export function effectiveRevenuePerPayment(s: GameState, b: Balance): number {
+  let total = s.mvpRevenuePerPayment;
+  for (let i = 0; i < s.flags.mvpUpgradeLevel; i++) {
+    total += b.product.upgrades[i].revenuePerPaymentBonus;
+  }
+  return total;
+}
+
+/**
  * Revenu CASH/sec MOYEN issu des clients. Le revenu réel est pulsé (un
  * versement toutes les billingCycleSec) ; on en donne la moyenne pour l'UI
  * et le calcul du net.
  */
 export function revenuePerSec(s: GameState, b: Balance): number {
-  return (s.clients.length * s.mvpRevenuePerPayment) / b.revenue.billingCycleSec;
+  return (s.clients.length * effectiveRevenuePerPayment(s, b)) / b.revenue.billingCycleSec;
 }
 
 /** Secondes restantes avant le prochain versement des clients. */

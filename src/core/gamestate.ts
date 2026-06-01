@@ -7,6 +7,10 @@ import type { Zone } from './zone';
 
 export interface Flags {
   mvpLaunched: boolean;
+  /** Niveau d'amélioration du MVP : 0 = base (revenu défini par le type SaaS/AI),
+   *  jusqu'à balance.product.upgrades.length. Chaque palier acquis ajoute son
+   *  bonus au revenu par versement (cumulatif). */
+  mvpUpgradeLevel: number;
 }
 
 /**
@@ -55,7 +59,7 @@ export function createInitialState(balance: Balance): GameState {
     employees,
     clients: [],
     resources: { cash: balance.resources.startingCash, tech: 0, brand: 0 },
-    flags: { mvpLaunched: false },
+    flags: { mvpLaunched: false, mvpUpgradeLevel: 0 },
     mvpRevenuePerPayment: 0,
     clientAccrual: 0,
     billingTimerSec: 0,

@@ -121,6 +121,19 @@ export const BALANCE = {
       cashCost: 500,
       revenuePerPayment: 20,
     },
+    /**
+     * Paliers d'amélioration du MVP — accessibles via le menu d'une zone
+     * Engineering (occupée OU en mode recrutement). Chaque palier coûte de la
+     * TECH et ajoute un BONUS PERMANENT et CUMULATIF au montant payé par
+     * chaque client à chaque versement, par-dessus le revenu du MVP choisi
+     * (SaaS ou AI). Un palier ne se débloque QUE si le précédent est validé,
+     * et il faut que le MVP soit déjà lancé.
+     */
+    upgrades: [
+      { techCost: 100, revenuePerPaymentBonus: 2 },
+      { techCost: 350, revenuePerPaymentBonus: 5 },
+      { techCost: 600, revenuePerPaymentBonus: 10 },
+    ],
   },
 
   /** Réputation (BRAND). */
