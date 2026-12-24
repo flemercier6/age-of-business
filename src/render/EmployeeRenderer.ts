@@ -1,8 +1,11 @@
 import Phaser from 'phaser';
 import type { Employee } from '../core/employee';
 import type { GameState } from '../core/gamestate';
-import { unassignedEmployees } from '../core/selectors';
-import type { GridPos, Rotation } from '../core/types';
+import { BALANCE } from '../config/balance';
+import { expectedStaySec, moodLevel, moodOf, unassignedEmployees } from '../core/selectors';
+import { drawSmiley } from '../ui/smiley';
+import type { GridPos, Rotation, ZoneType } from '../core/types';
+import { formatStay } from '../ui/format';
 import { Pill, pillFontSize } from './Pill';
 import type { Projection } from './projection/Projection';
 import { SEATS } from './spriteManifest';
@@ -15,6 +18,7 @@ import {
   HUD_BOT_H,
   LABEL_FONT,
   LAYOUT,
+  LEAVE_MS,
   PLAYER_W,
   PROFILE_LABEL,
   ROTATE_HOP,
@@ -33,7 +37,7 @@ interface Seated {
   arriving: number;
 }
 
-/** Sous cette largeur de case à l'écran, les étiquettes se gêneraient : on ne
+/** Sous cette largeur à l'écran (itemWidth × zoom), les étiquettes se gêneraient : on ne
  *  garde que celles du personnage survolé ou sélectionné. */
 const MIN_TILE_FOR_LABELS = 118 * DPR;
 
@@ -88,7 +92,7 @@ export class EmployeeRenderer {
     deltaMs: number,
   ): void {
     const byId = new Map(state.employees.map((e) => [e.id, e]));
-    const w = proj.tileWidth;
+    const w = proj.itemWidth;
     const allLabels = w * zoom >= MIN_TILE_FOR_LABELS;
     const seen = new Set<number>();
 
@@ -129,19 +133,43 @@ export class EmployeeRenderer {
 
       const selected = emp.id === selectedId;
       const hovered = hoveredTile?.row === zone.pos.row && hoveredTile?.col === zone.pos.col;
-      v.pill.setVisible(allLabels || selected || hovered);
+      const mood = emp.isCofounder ? null : moodLevel(moodOf(emp, state, BALANCE));
+      const named = allLabels || selected || hovered;
+      // Cases trop petites pour les noms : le joueur garde au moins les smileys.
+      v.pill.setVisible(named || (mood !== null && this.benchLayer !== null));
       const depth = DEPTH.pill(d) + (selected || hovered ? 100 : 0);
-      // Au survol, l'étiquette précise le département.
-      const label = PROFILE_LABEL[emp.profile] + (hovered ? ` · ${ZONE_LABEL[zone.type]}` : '');
-      v.pill.sync(label, x, y - w * 0.245, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], selected, depth);
+      const label = named ? PROFILE_LABEL[emp.profile] + (hovered ? this.hoverDetails(emp, zone.type) : '') : '';
+      const size = pillFontSize(w, zoom);
+      // Un employé furieux s'agite : il peut partir d'une seconde à l'autre.
+      const shake = mood === 1 && !state.paused ? (Math.sin(this.clockMs / 55) * size * 0.1) / zoom : 0;
+      v.pill.sync(label, x + shake, y - w * 0.245, size, zoom, ZONE_DOT[zone.type], mood, selected, depth);
     }
 
     for (const [id, v] of this.seated) {
       if (seen.has(id)) continue;
-      v.img.destroy();
       v.pill.destroy();
+      if (byId.has(id)) v.img.destroy();
+      else this.fadeAway(v.img, w); // a quitté l'entreprise
       this.seated.delete(id);
     }
+  }
+
+  /** Au survol, l'étiquette précise le département et la durée de présence probable. */
+  private hoverDetails(emp: Employee, zoneType: ZoneType): string {
+    const stay = expectedStaySec(emp.profile, emp.happiness, BALANCE);
+    return ` · ${ZONE_LABEL[zoneType]}` + (stay === Infinity ? '' : ` · reste ~${formatStay(stay)}`);
+  }
+
+  /** Départ : la figurine s'envole en s'effaçant. */
+  private fadeAway(img: Phaser.GameObjects.Image, itemWidth: number): void {
+    this.scene.tweens.add({
+      targets: img,
+      y: img.y - itemWidth * 0.3,
+      alpha: 0,
+      duration: LEAVE_MS,
+      ease: 'Quad.easeIn',
+      onComplete: () => img.destroy(),
+    });
   }
 
   /**
@@ -149,7 +177,7 @@ export class EmployeeRenderer {
    * la case située derrière : sans ce test, cliquer dessus viserait la mauvaise.
    */
   characterHitTest(state: GameState, proj: Projection, x: number, y: number): GridPos | null {
-    const w = proj.tileWidth;
+    const w = proj.itemWidth;
     let best: GridPos | null = null;
     for (const { pos, assignedEmployeeId, rotation } of state.zones) {
       if (assignedEmployeeId === null) continue;
@@ -176,7 +204,7 @@ export class EmployeeRenderer {
     const canRelease = selectedId !== null && !free.some((e) => e.id === selectedId);
     const visible = free.length > 0 || canRelease;
     label.setVisible(visible);
-    if (visible) this.drawBench(g, label, free, selectedId, canRelease);
+    if (visible) this.drawBench(state, g, label, free, selectedId, canRelease);
 
     const freeIds = new Set(free.map((e) => e.id));
     for (const [id, img] of this.benched) {
@@ -187,6 +215,7 @@ export class EmployeeRenderer {
   }
 
   private drawBench(
+    state: GameState,
     g: Phaser.GameObjects.Graphics,
     label: Phaser.GameObjects.Text,
     free: Employee[],
@@ -226,6 +255,10 @@ export class EmployeeRenderer {
       }
       // Une figurine occupe environ 0,26 × 0,17 largeur de case.
       placeSprite(img, benchKey(emp.profile), x, y0 + areaH - 5 * DPR, Math.min(areaH / 0.26, slot / 0.17));
+      if (!emp.isCofounder) {
+        const faceR = Math.min(slot, areaH) * 0.13;
+        drawSmiley(g, slotX + slot - faceR * 1.7, y0 + faceR * 1.9, faceR, moodLevel(moodOf(emp, state, BALANCE)));
+      }
       this.benchSlots.push({ id: emp.id, x: slotX, y: y0, w: slot, h });
       x += slot;
     }

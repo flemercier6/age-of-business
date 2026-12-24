@@ -1,24 +1,40 @@
 import type { Balance } from '../config/balance';
+import type { Amenity } from '../core/amenity';
 import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
-import type { GameState } from '../core/gamestate';
+import type { Departure, GameState } from '../core/gamestate';
 import { poleAt, poleCells } from '../core/office';
 import {
+  amenityBlocker,
+  amenityCashCostPerSec,
+  amenityPole,
+  averageMood,
   brandSalesMultiplier,
   burnRate,
   canLaunchMvp,
   effectiveRevenuePerPayment,
+  fitsPole,
   isBrandDecaying,
+  isOccupied,
   marketingCashCostPerSec,
   marketingSalesBonus,
+  moodLevel,
+  moodOf,
   netCashPerSec,
+  poleOutput,
   population,
+  recruits,
   revenuePerSec,
   secondsToNextPayment,
   secondsToNextPayroll,
+  teamBuildingCost,
+  usedSpace,
 } from '../core/selectors';
-import type { EmployeeProfile, GridPos, ZoneType } from '../core/types';
+import type { AmenityType, EmployeeProfile, GridPos, ZoneType } from '../core/types';
 import type { Zone } from '../core/zone';
+import { AMENITY_LABEL, amenityEffect } from './amenityText';
+import { formatStay, plural } from './format';
+import { smileyHtml } from './smiley';
 
 /**
  * HUD en overlay HTML/DOM (au-dessus du canvas Phaser).
@@ -31,6 +47,7 @@ export class Hud {
 
   private btnMvp!: HTMLButtonElement;
   private btnRelocate!: HTMLButtonElement;
+  private btnTeam!: HTMLButtonElement;
   private btnRotate!: HTMLButtonElement;
 
   private zoneMenuZoneId: number | null = null;
@@ -40,6 +57,10 @@ export class Hud {
 
   private flashMsg = '';
   private flashUntil = 0;
+  /** Départs déjà annoncés au joueur. */
+  private departuresSeen = 0;
+  /** Dernier moral affiché, pour ne redessiner le smiley que s'il change. */
+  private shownMorale = '';
 
   /** Dernier état synchronisé — utilisé par les menus pour vérifier l'affordabilité. */
   private lastState: GameState | null = null;
@@ -64,6 +85,7 @@ export class Hud {
       ${this.stat('BRAND', 'v-brand')}
       ${this.stat('CLIENTS', 'v-clients')}
       ${this.stat('ESPACE', 'v-space')}
+      ${this.stat('MORAL', 'v-morale')}
       ${this.stat('BURN /s', 'v-burn')}
       ${this.stat('REVENU /s', 'v-rev')}
       ${this.stat('SURVIE', 'v-time')}
@@ -73,17 +95,21 @@ export class Hud {
     controls.innerHTML = `
       <button id="btn-mvp"></button>
       <button id="btn-relocate"></button>
+      <button id="btn-team"></button>
       <button id="btn-rotate">Pivoter</button>
-      <span class="hint">ESPACE = pause · R = pivoter · clic bureau vide = recruter · clic employé puis clic droit = réassigner</span>
+      <span class="hint">ESPACE = pause · R = pivoter · clic case libre = aménager · clic bureau vide = recruter · clic employé puis clic droit = réassigner</span>
     `;
     this.btnMvp = document.getElementById('btn-mvp') as HTMLButtonElement;
     this.btnRelocate = document.getElementById('btn-relocate') as HTMLButtonElement;
+    this.btnTeam = document.getElementById('btn-team') as HTMLButtonElement;
+    this.btnTeam.title = 'Remonte l’humeur de toutes vos recrues : elles restent plus longtemps.';
 
     this.btnMvp.addEventListener('click', () => this.openMvpModal());
     this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
     this.btnRelocate.addEventListener('click', () => this.dispatch({ kind: 'relocate' }));
+    this.btnTeam.addEventListener('click', () => this.dispatch({ kind: 'teamBuilding' }));
     this.btnRotate.addEventListener('click', () => {
-      if (this.selectedZoneId !== null) this.dispatch({ kind: 'rotateZone', zoneId: this.selectedZoneId });
+      if (this.selectedZoneId !== null) this.dispatch({ kind: 'rotate', id: this.selectedZoneId });
     });
   }
 
@@ -91,16 +117,22 @@ export class Hud {
     return `<div class="stat"><span class="label">${label}</span><span class="value" id="${id}">–</span></div>`;
   }
 
-  flash(message: string): void {
+  flash(message: string, durationMs = 2500): void {
     this.flashMsg = message;
-    this.flashUntil = performance.now() + 2500;
+    this.flashUntil = performance.now() + durationMs;
+  }
+
+  /** Prévient le joueur : un poste vient de se vider. */
+  private announce({ profile, zoneType }: Departure): void {
+    const from = zoneType ? `le pôle ${this.zoneTypeLabel(zoneType)}` : 'le banc';
+    this.flash(`Un ${this.profileLabel(profile)} a quitté ${from}`, 5000);
   }
 
   isMenuOpen(): boolean {
     return this.overlayEl.classList.contains('active');
   }
 
-  /** Place libre d'un pôle : propose d'y installer un poste de ce département. */
+  /** Place libre d'un pôle : y installer un poste de ce département, ou un aménagement. */
   openBuildMenu(pos: GridPos): void {
     const s = this.lastState;
     const pole = s && poleAt(s.office, pos);
@@ -111,13 +143,15 @@ export class Hud {
       marketing: `Accélère tous vos Sales (+${Math.round(marketingSalesBonus(b) * 100)} %), coûte ${b.zones.marketing.cashCostPerSec}&nbsp;$/s.`,
       sales: 'Acquiert des CLIENTS, une fois le MVP lancé.',
     };
-    const used = s.zones.filter((z) => z.type === pole).length;
+    const free = poleCells(s.office, pole).filter((c) => !isOccupied(s, c)).length;
+    const boost = Math.round((poleOutput(s, pole, b) - 1) * 100);
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>Pôle ${this.zoneTypeLabel(pole)}</h2>
-        <p>${role[pole]}<br>Postes installés : ${used} sur ${poleCells(s.office, pole).length}</p>
+        <p>${role[pole]}<br>Espace libre : ${plural(s.office.space - usedSpace(s), 'case')}, dont ${free} dans ce pôle${boost > 0 ? ` · Efficacité +${boost} %` : ''}</p>
         <div class="options">
           <button id="build-ok" class="${this.zoneClass(pole)}">Installer un poste<span class="cost">${b.zones[pole].buildCost} $</span></button>
+          ${this.amenityButtonsHtml(s, pos, pole)}
           <button id="build-cancel">Annuler</button>
         </div>
       </div>
@@ -126,7 +160,63 @@ export class Hud {
       this.dispatch({ kind: 'buildZone', pos });
       this.closeOverlay();
     });
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-amenity]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.dispatch({ kind: 'buildAmenity', pos, amenity: btn.dataset.amenity as AmenityType });
+        this.closeOverlay();
+      });
+    });
     document.getElementById('build-cancel')?.addEventListener('click', () => this.closeOverlay());
+    this.overlayEl.classList.add('active');
+  }
+
+  /** Les aménagements au choix, humeur puis efficacité ; ceux qui n'ont pas la place disent pourquoi. */
+  private amenityButtonsHtml(s: GameState, pos: GridPos, pole: ZoneType): string {
+    const b = this.balance;
+    const types = (Object.keys(b.amenities) as AmenityType[]).filter((t) => fitsPole(t, pole, b));
+    const button = (type: AmenityType): string => {
+      const { cost, size } = b.amenities[type];
+      const cells = size[0] * size[1];
+      const blocker = amenityBlocker(s, type, pos, b);
+      const affordable = s.resources.cash >= cost;
+      const note = blocker && affordable ? blocker : amenityEffect(type, this.zoneTypeLabel(pole), b);
+      return `<button data-amenity="${type}" ${blocker ? 'disabled' : ''}>
+        <strong>${AMENITY_LABEL[type]}</strong><small>${note}</small>
+        <small>${cost} $ · ${plural(cells, 'case')}</small>
+      </button>`;
+    };
+    const section = (title: string, list: AmenityType[]): string =>
+      `<h3>${title}</h3><div class="amenities">${list.map(button).join('')}</div>`;
+    return (
+      section('Détente : l’équipe reste plus longtemps', types.filter((t) => b.amenities[t].mood > 0)) +
+      section('Efficacité : les équipes produisent plus', types.filter((t) => b.amenities[t].output > 0))
+    );
+  }
+
+  /** Aménagement déjà posé : le pivoter, ou libérer la place. */
+  openAmenityMenu(amenity: Amenity): void {
+    const s = this.lastState;
+    if (this.gameOverShown || !s) return;
+    const pole = amenityPole(s, amenity);
+    const effect = amenityEffect(amenity.type, pole ? this.zoneTypeLabel(pole) : '', this.balance);
+    const left = Math.ceil(amenity.buildSecondsRemaining);
+    this.overlayEl.innerHTML = `
+      <div class="modal">
+        <h2>${AMENITY_LABEL[amenity.type]}</h2>
+        <p>Effet : ${effect}${left > 0 ? ` · ouvre dans ${left} s` : ''}</p>
+        <div class="options">
+          <button id="amenity-rotate">Pivoter</button>
+          <button id="amenity-remove">Retirer (libère la place, sans remboursement)</button>
+          <button id="amenity-close">Fermer</button>
+        </div>
+      </div>
+    `;
+    document.getElementById('amenity-rotate')?.addEventListener('click', () => this.dispatch({ kind: 'rotate', id: amenity.id }));
+    document.getElementById('amenity-remove')?.addEventListener('click', () => {
+      this.dispatch({ kind: 'removeAmenity', id: amenity.id });
+      this.closeOverlay();
+    });
+    document.getElementById('amenity-close')?.addEventListener('click', () => this.closeOverlay());
     this.overlayEl.classList.add('active');
   }
 
@@ -150,7 +240,7 @@ export class Hud {
   }
 
   private renderRecruitMenu(zone: Zone, zoneLabel: string, s: GameState | null, b: Balance): void {
-    const popFull = s ? population(s) >= s.office.populationCap : false;
+    const popFull = s ? population(s) >= s.office.space : false;
     const cash = s?.resources.cash ?? 0;
     const brand = s?.resources.brand ?? 0;
 
@@ -165,27 +255,27 @@ export class Hud {
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>${zoneLabel} · Recruter</h2>
-        <p>Zone vide — choisissez un profil :</p>
+        <p>Poste vide — plus le niveau est élevé, plus la recrue reste longtemps :</p>
         <div class="options">
           <button class="profile-stagiaire" data-profile="stagiaire"
             ${popFull || stagiaireCantAfford ? 'disabled' : ''}>
             <strong>Stagiaire</strong> <span class="profile-mult">×0.5</span>
-            <br><small>Production à demi-vitesse</small>
+            <br><small>Demi-production · reste ~${formatStay(p.stagiaire.staySec)}</small>
             <span class="cost">${p.stagiaire.cashCost} $</span>
           </button>
           <button class="profile-manager" data-profile="manager"
             ${popFull || managerCantAfford ? 'disabled' : ''}>
             <strong>Manager</strong> <span class="profile-mult">×1.0</span>
-            <br><small>Production nominale</small>
+            <br><small>Production nominale · reste ~${formatStay(p.manager.staySec)}</small>
             <span class="cost">${p.manager.cashCost} $</span>
           </button>
           <button class="profile-headof" data-profile="headOf"
             ${popFull || headOfCantAfford ? 'disabled' : ''}>
             <strong>Head of</strong> <span class="profile-mult">×2.0</span>
-            <br><small>Double production — requiert de la BRAND</small>
+            <br><small>Double production · reste ~${formatStay(p.headOf.staySec)}</small>
             <span class="cost">${p.headOf.cashCost} $ + ${p.headOf.brandCost} ◆</span>
           </button>
-          ${popFull ? '<p class="warn-inline">Plafond de population atteint</p>' : ''}
+          ${popFull ? '<p class="warn-inline">Plus de place dans les locaux</p>' : ''}
           ${upgradeSection}
           <button id="zone-rotate">Pivoter le bureau</button>
           <button id="zone-cancel">Annuler</button>
@@ -205,7 +295,7 @@ export class Hud {
     if (zone.type === 'engineering') this.wireMvpUpgradeTiers();
     // Le menu reste ouvert : on peut enchaîner plusieurs quarts de tour.
     document.getElementById('zone-rotate')?.addEventListener('click', () => {
-      this.dispatch({ kind: 'rotateZone', zoneId: zone.id });
+      this.dispatch({ kind: 'rotate', id: zone.id });
     });
     document.getElementById('zone-cancel')?.addEventListener('click', () => this.closeOverlay());
     this.overlayEl.classList.add('active');
@@ -348,7 +438,7 @@ export class Hud {
     const b = this.balance;
     const net = netCashPerSec(s, b);
     const rev = revenuePerSec(s, b);
-    const burn = burnRate(s) + marketingCashCostPerSec(s, b);
+    const burn = burnRate(s) + marketingCashCostPerSec(s, b) + amenityCashCostPerSec(s, b);
 
     // CASH avec indicateur de tendance (net positif/négatif).
     const cashEl = this.value('v-cash');
@@ -374,10 +464,15 @@ export class Hud {
 
     this.value('v-clients').textContent = `${s.clients.length}`;
 
-    const pop = population(s);
+    const used = usedSpace(s);
     const spaceEl = this.value('v-space');
-    spaceEl.textContent = `${pop}/${s.office.populationCap}`;
-    spaceEl.className = `value ${pop >= s.office.populationCap ? 'warn' : ''}`;
+    spaceEl.textContent = `${used}/${s.office.space}`;
+    spaceEl.className = `value ${used >= s.office.space ? 'warn' : ''}`;
+
+    this.syncMorale(s);
+    for (; this.departuresSeen < s.departures.length; this.departuresSeen++) {
+      this.announce(s.departures[this.departuresSeen]);
+    }
 
     this.value('v-burn').textContent = `${burn.toFixed(0)} $`;
     this.value('v-rev').textContent = `${rev.toFixed(1)} $`;
@@ -395,6 +490,12 @@ export class Hud {
     // Boutons.
     const blocked = s.paused || s.gameOver;
     this.btnRotate.disabled = blocked || this.selectedZoneId === null;
+
+    const team = recruits(s);
+    const party = teamBuildingCost(s, b);
+    const delighted = team.every((e) => moodLevel(moodOf(e, s, b)) >= b.happiness.max);
+    this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${party} $</span>` : ''}`;
+    this.btnTeam.disabled = blocked || delighted || s.resources.cash < party;
 
     if (s.flags.mvpLaunched) {
       this.btnMvp.innerHTML = 'MVP lancé ✓';
@@ -440,6 +541,17 @@ export class Hud {
     }
 
     if (s.gameOver && !this.gameOverShown) this.showGameOver(s);
+  }
+
+  /** Humeur moyenne des recrues, avec son smiley. */
+  private syncMorale(s: GameState): void {
+    const morale = averageMood(s, this.balance);
+    const text = morale === null ? '–' : `${smileyHtml(moodLevel(morale))}${morale.toFixed(1)}`;
+    if (text === this.shownMorale) return;
+    this.shownMorale = text;
+    const el = this.value('v-morale');
+    el.innerHTML = text;
+    el.className = `value ${morale !== null && moodLevel(morale) <= 2 ? 'bad' : ''}`;
   }
 
   showRaceResult(winner: 'player' | 'ai', playerState: GameState, aiState: GameState): void {

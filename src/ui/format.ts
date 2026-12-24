@@ -1,0 +1,7 @@
+/** Durée de présence probable, arrondie : "45 s", "8 min". */
+export function formatStay(sec: number): string {
+  return sec < 60 ? `${Math.round(sec)} s` : `${Math.round(sec / 60)} min`;
+}
+
+/** « 1 case », « 3 cases ». */
+export const plural = (n: number, word: string): string => `${n} ${word}${n > 1 ? 's' : ''}`;

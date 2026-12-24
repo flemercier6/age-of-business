@@ -14,6 +14,7 @@ export class TopDownProjection implements Projection {
     private readonly originY: number,
     public readonly tileWidth: number,
     public readonly tileHeight: number,
+    public readonly itemWidth: number = tileWidth,
   ) {}
 
   tileToScreen(pos: GridPos): { x: number; y: number } {

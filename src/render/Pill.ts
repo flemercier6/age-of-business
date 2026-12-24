@@ -1,11 +1,15 @@
 import Phaser from 'phaser';
+import { drawSmiley } from '../ui/smiley';
 import { COLORS, DPR, LABEL_FONT } from './theme';
 
-/** Taille de police (à l'écran) d'une étiquette, selon la largeur de case affichée. */
-export const pillFontSize = (tileWidth: number, zoom: number): number =>
-  Phaser.Math.Clamp(tileWidth * zoom * 0.07, 9 * DPR, 13 * DPR);
+/** Taille de police (à l'écran) d'une étiquette, selon la taille affichée du mobilier. */
+export const pillFontSize = (itemWidth: number, zoom: number): number =>
+  Phaser.Math.Clamp(itemWidth * zoom * 0.07, 9 * DPR, 13 * DPR);
 
-/** Étiquette blanche arrondie avec pastille de couleur, posée au-dessus d'un poste. */
+/**
+ * Étiquette blanche arrondie posée au-dessus d'un poste. Elle s'ouvre par le
+ * smiley de l'employé ou, sans smiley, par la pastille de son département.
+ */
 export class Pill {
   private g: Phaser.GameObjects.Graphics;
   private text: Phaser.GameObjects.Text;
@@ -22,7 +26,7 @@ export class Pill {
   /**
    * (x, y) = pointe de l'étiquette, juste au-dessus de la tête. `fontSize` est
    * une taille à l'ÉCRAN : le zoom est compensé, l'étiquette reste donc nette
-   * et discrète quand on s'approche.
+   * et discrète quand on s'approche. Un `label` vide ne laisse que le smiley.
    */
   sync(
     label: string,
@@ -31,18 +35,22 @@ export class Pill {
     fontSize: number,
     zoom: number,
     dot: number,
+    /** Humeur de 1 à 5, ou null pour afficher la pastille. */
+    mood: number | null,
     selected: boolean,
     depth: number,
   ): void {
     const size = Math.round(fontSize);
-    const key = `${label}|${size}|${dot}|${selected}`;
+    const key = `${label}|${size}|${dot}|${mood}|${selected}`;
     const h = size * 1.75;
-    const dotR = size * 0.26;
     const tip = size * 0.32;
+    const markR = size * (mood === null ? 0.26 : 0.6);
+    const textX = size * (mood === null ? 1.35 : 1.75);
+    const width = () => (label ? this.text.width + textX + size * 0.7 : h);
     if (key !== this.drawnKey) {
       this.drawnKey = key;
       this.text.setText(label).setFontSize(size).setColor(selected ? COLORS.pillTextSelected : COLORS.pillText);
-      const w = this.text.width + size * 2.05;
+      const w = width();
       const g = this.g;
       g.clear();
       g.fillStyle(0x000000, 0.18);
@@ -50,14 +58,17 @@ export class Pill {
       g.fillStyle(selected ? COLORS.selection : COLORS.pill, 1);
       g.fillRoundedRect(-w / 2, -h - tip, w, h, h / 2);
       g.fillTriangle(-tip, -tip - 1, tip, -tip - 1, 0, 0);
-      g.fillStyle(selected ? COLORS.pill : dot, 1);
-      g.fillCircle(-w / 2 + size * 0.85, -h / 2 - tip, dotR);
+      if (mood === null) {
+        g.fillStyle(selected ? COLORS.pill : dot, 1).fillCircle(-w / 2 + size * 0.85, -h / 2 - tip, markR);
+      } else {
+        drawSmiley(g, -w / 2 + h / 2, -h / 2 - tip, markR, mood);
+      }
     }
-    const w = this.text.width + size * 2.05;
+    const w = width();
     const k = 1 / zoom;
     this.g.setPosition(x, y).setScale(k).setDepth(depth);
     this.text
-      .setPosition(x + (size * 1.35 - w / 2) * k, y - (h / 2 + tip) * k)
+      .setPosition(x + (textX - w / 2) * k, y - (h / 2 + tip) * k)
       .setScale(k)
       .setDepth(depth + 1);
   }

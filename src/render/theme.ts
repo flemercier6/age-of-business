@@ -1,5 +1,5 @@
 import type { EmployeeProfile, OfficeLevel, Rotation, ZoneType } from '../core/types';
-import { ROOM_BOUNDS } from './spriteManifest';
+import { CELL, ROOM_BOUNDS } from './spriteManifest';
 
 /**
  * Constantes PUREMENT visuelles (couleurs, tailles, mise en page écran).
@@ -36,8 +36,8 @@ const r = (ref / 760) * DPR;
 
 export const LAYOUT = {
   margin: Math.max(6 * DPR, Math.round(12 * r)),
-  /** Largeur maximale d'une case. */
-  maxTile: Math.max(40 * DPR, Math.round(280 * r)),
+  /** Largeur maximale d'une case du bureau, l'unité de taille du mobilier. */
+  maxItem: Math.max(40 * DPR, Math.round(250 * r)),
   /** Hauteur du banc (employés non assignés), au-dessus du footer. */
   benchHeight: Math.max(58 * DPR, Math.round(84 * r)),
   benchSlot: Math.max(38 * DPR, Math.round(58 * r)),
@@ -56,6 +56,8 @@ export const COLORS = {
   pillText: '#3a3532',
   pillTextSelected: '#ffffff',
   progressTrack: 0xd9d3ca,
+  /** Pastille des aménagements qui profitent à toute l'entreprise. */
+  sharedDot: 0xe0a23c,
   bench: 0x26222b,
   benchLabel: '#b9b0bf',
 };
@@ -83,6 +85,9 @@ export const PROFILE_LABEL: Record<EmployeeProfile | 'cofounder', string> = {
 /** Amplitude du petit saut quand un poste pivote (1 = arrivée d'un employé). */
 export const ROTATE_HOP = 0.3;
 
+/** Durée de l'envol d'un employé qui quitte l'entreprise. */
+export const LEAVE_MS = 700;
+
 /** Opacité des tapis des pôles : le sol reste visible au travers. Plus forte au
  *  bureau, où le rose et le parquet se confondraient. (1 = ~65 % réels, voir pole_carpet.) */
 export const CARPET_ALPHA: Record<OfficeLevel, number> = { garage: 0.7, office: 0.9 };
@@ -103,6 +108,8 @@ export const DEPTH = {
   prop: (d: number) => 10 + d * 5,
   station: (d: number, part: StationPart, rotation: Rotation) =>
     11 + d * 5 + STATION_ORDER[facesCamera(rotation) ? 'front' : 'back'][part],
+  /** Devant tout ce qui se trouve sur la diagonale `d` de sa case du fond. */
+  amenity: (d: number) => 14.5 + d * 5,
   pill: (d: number) => 1000 + d * 2,
 };
 
@@ -121,8 +128,8 @@ const STATION_ORDER: Record<'front' | 'back', Record<StationPart, number>> = {
 
 /**
  * Cadre la pièce entière (murs compris) dans la largeur disponible, entre le
- * HUD du haut et le banc. Renvoie la taille d'une case (losange 2:1) et la
- * position du centre de la case (0, 0).
+ * HUD du haut et le banc. Renvoie la taille d'une case (losange 2:1), l'unité
+ * de taille du mobilier et la position du centre de la case (0, 0).
  */
 export function computeBoardLayout(level: OfficeLevel, availableWidth: number) {
   const b = ROOM_BOUNDS[level];
@@ -130,14 +137,16 @@ export function computeBoardLayout(level: OfficeLevel, availableWidth: number) {
   const availW = availableWidth - LAYOUT.margin * 2;
   const availH = CANVAS.height - HUD_BOT_H - LAYOUT.benchHeight - LAYOUT.margin - top;
 
-  const fit = Math.min(LAYOUT.maxTile, availW / (b.right - b.left), availH / (b.bottom - b.top));
-  const tileHeight = Math.max(16, Math.floor(fit / 2));
+  const fit = Math.min(LAYOUT.maxItem, availW / (b.right - b.left), availH / (b.bottom - b.top));
+  const tileHeight = Math.max(16, Math.floor((fit * CELL[level]) / 2));
   const tileWidth = tileHeight * 2;
+  const itemWidth = tileWidth / CELL[level];
 
   return {
     tileWidth,
     tileHeight,
-    originX: Math.round(availableWidth / 2 - ((b.left + b.right) / 2) * tileWidth),
-    originY: Math.round(top + availH / 2 - ((b.top + b.bottom) / 2) * tileWidth),
+    itemWidth,
+    originX: Math.round(availableWidth / 2 - ((b.left + b.right) / 2) * itemWidth),
+    originY: Math.round(top + availH / 2 - ((b.top + b.bottom) / 2) * itemWidth),
   };
 }

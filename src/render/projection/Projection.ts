@@ -15,6 +15,11 @@ import type { GridPos } from '../../core/types';
 export interface Projection {
   readonly tileWidth: number;
   readonly tileHeight: number;
+  /**
+   * Unité de taille (px) de ce qui est posé sur les cases : mobilier, employés,
+   * étiquettes, pièce. Une case peut être plus étroite qu'elle (voir CELL).
+   */
+  readonly itemWidth: number;
 
   /** Centre de la case à l'écran (px). */
   tileToScreen(pos: GridPos): { x: number; y: number };

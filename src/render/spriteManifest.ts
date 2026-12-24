@@ -2,6 +2,24 @@
 // ax/ay : position du centre de la case dans le sprite (0..1).
 // size  : cote du sprite, en largeurs de case.
 export const SPRITES = {
+  amenity_amphi_0: { ax: 0.50000, ay: 0.58253, size: 2.22609 },
+  amenity_amphi_1: { ax: 0.50000, ay: 0.58253, size: 2.22609 },
+  amenity_arcade_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_arcade_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_coffee_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_coffee_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_kitchen_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_kitchen_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_lounge_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_lounge_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_meetingRoom_0: { ax: 0.50000, ay: 0.55331, size: 1.49333 },
+  amenity_meetingRoom_1: { ax: 0.50000, ay: 0.55331, size: 1.49333 },
+  amenity_phoneBox_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_phoneBox_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_pingPong_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_pingPong_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_servers_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
+  amenity_servers_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
   back_engineering_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   back_engineering_3: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   back_marketing_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
@@ -9,7 +27,7 @@ export const SPRITES = {
   back_sales_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   back_sales_3: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   build: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
-  carpet_garage: { ax: 0.37465, ay: 0.47833, size: 3.98895 },
+  carpet_garage: { ax: 0.50000, ay: 0.58317, size: 2.56795 },
   carpet_office: { ax: 0.50000, ay: 0.40257, size: 6.01895 },
   chair_engineering_0: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   chair_engineering_1: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
@@ -90,7 +108,7 @@ export const SPRITES = {
   prop_engineering: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_marketing: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_sales: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
-  room_garage: { ax: 0.37465, ay: 0.47833, size: 3.98895 },
+  room_garage: { ax: 0.50000, ay: 0.58317, size: 2.56795 },
   room_office: { ax: 0.50000, ay: 0.40257, size: 6.01895 },
 } as const;
 
@@ -105,9 +123,12 @@ export const SEATS = [
   { dx: 0.0816, dy: -0.0075 },
 ] as const;
 
+// Cote d'une case dans chaque bureau ; 1 = l'unite de toutes les tailles ci-dessus.
+export const CELL = { garage: 0.8, office: 1.0 } as const;
+
 // Emprise de chaque piece (murs compris) autour du centre de la case (0,0),
 // en largeurs de case : sert a la cadrer a l'ecran.
 export const ROOM_BOUNDS = {
-  garage: { left: -1.4650, right: 2.4650, top: -1.2451, bottom: 1.4180 },
+  garage: { left: -1.2650, right: 1.2650, top: -1.1951, bottom: 0.7680 },
   office: { left: -2.9650, right: 2.9650, top: -1.2451, bottom: 2.4180 },
 } as const;

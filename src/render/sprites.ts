@@ -19,11 +19,11 @@ export function placeSprite(
   key: SpriteKey,
   x: number,
   y: number,
-  tileWidth: number,
+  itemWidth: number,
 ): void {
   const m = SPRITES[key];
   if (img.texture.key !== key) img.setTexture(key);
-  img.setOrigin(m.ax, m.ay).setPosition(x, y).setDisplaySize(m.size * tileWidth, m.size * tileWidth);
+  img.setOrigin(m.ax, m.ay).setPosition(x, y).setDisplaySize(m.size * itemWidth, m.size * itemWidth);
 }
 
 type Profile = EmployeeProfile | 'cofounder';

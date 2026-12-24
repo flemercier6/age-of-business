@@ -24,9 +24,12 @@ ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 PI = math.pi
 
 ZONES = ('engineering', 'marketing', 'sales')
+# Amenagements : (resolution, pixels par largeur de case) selon la place qu'ils prennent.
+AMENITIES = {k: (640, 640) for k in ('coffee', 'arcade', 'pingPong', 'lounge', 'kitchen', 'phoneBox', 'servers')}
+AMENITIES |= {'meetingRoom': (896, 600), 'amphi': (1024, 460)}
 PROFILES = ('cofounder', 'stagiaire', 'manager', 'headOf')
 
-# Echelles, en largeurs de case. Les proportions se reglent ICI : une case est un
+# Echelles, en largeurs d'une case du bureau. Les proportions se reglent ICI : une case est un
 # vrai espace de travail, le poste (bureau + employe) n'en occupe qu'une partie.
 DESK_K = 0.72                         # poste de travail et employe
 DECOR_K = 0.55                        # mobilier de decor, accorde a la taille des employes
@@ -56,6 +59,10 @@ PLANS = read_plans()
 SIZE = {level: (len(plan), len(plan[0])) for level, plan in PLANS.items()}      # (rangees, colonnes)
 POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales'}
 
+# Cote d'une case, au mobilier constant : au garage on est a l'etroit, les zones serrent
+# les postes. Exporte dans le manifeste, le jeu espace les postes en consequence.
+CELL = {'garage': .8, 'office': 1.0}
+
 # Marges de la piece autour de la grille, hauteur des murs (en cases)
 BACK, FRONT, WALL_H = 0.66, 0.14, 0.96
 
@@ -76,6 +83,12 @@ def desk(kind, rot):
     with workstation(rot):
         with group((.03, -.1, 0)):
             P.desk(kind)
+
+
+def amenity(kind, rot):
+    shadow_catcher()
+    with group((0, 0, 0), rot * PI / 2, DECOR_K):
+        P.amenity(kind, -1 if rot == 0 else 1)
 
 
 def build():
@@ -181,9 +194,14 @@ class on_left_wall:
         return self.g.__exit__(*a)
 
 
-def shell(rows, cols, floor, wall_l, wall_r, side, op_l=(), op_r=()):
-    x0, x1 = -.5 - BACK, cols - .5 + FRONT
-    y1, y0 = .5 + BACK, -(rows - .5) - FRONT
+def extent(level):
+    """Sol de la piece (x0, x1, y0, y1), la case (0, 0) etant centree sur l'origine."""
+    (rows, cols), c = SIZE[level], CELL[level]
+    return -.5 * c - BACK, (cols - .5) * c + FRONT, -(rows - .5) * c - FRONT, .5 * c + BACK
+
+
+def shell(level, floor, wall_l, wall_r, side, op_l=(), op_r=()):
+    x0, x1, y0, y1 = extent(level)
     fx, fy = (x0 + x1) / 2, (y0 + y1) / 2
     box((x1 - x0, y1 - y0, .02), (fx, fy, -.01), floor, bevel=0)
     box((x1 - x0 + .0, y1 - y0 + .0, .13), (fx, fy, -.086), side, bevel=.004)
@@ -200,66 +218,53 @@ def skirting(x0, x1, y0, y1, m='white'):
 def carpets(level):
     """Un tapis par pole, pose sur le rectangle de ses cases. Image a part, cadree comme
     la piece : son opacite se regle dans le jeu (CARPET_ALPHA, theme.ts)."""
-    gap, k = .035, {'garage': 1.0, 'office': 1.25}[level]    # k = taille des noms
+    gap, k = .03, {'garage': .76, 'office': 1.25}[level]     # k = taille des noms
+    cell = CELL[level]
     for letter, kind in POLES.items():
         cells = [(r, c) for r, line in enumerate(PLANS[level]) for c, x in enumerate(line) if x == letter]
         rows, cols = [r for r, _ in cells], [c for _, c in cells]
         r0, r1, c0, c1 = min(rows), max(rows), min(cols), max(cols)
         assert len(cells) == (r1 - r0 + 1) * (c1 - c0 + 1), f'le pole {kind} doit former un rectangle'
-        with group(((c0 + c1) / 2, -(r0 + r1) / 2, 0)):
-            P.pole_carpet(kind, c1 - c0 + 1 - 2 * gap, r1 - r0 + 1 - 2 * gap, k)
+        with group(((c0 + c1) / 2 * cell, -(r0 + r1) / 2 * cell, 0)):
+            P.pole_carpet(kind, (c1 - c0 + 1) * cell - 2 * gap, (r1 - r0 + 1) * cell - 2 * gap, k)
 
 
 def room_garage():
     K = DECOR_K
-    x0, x1, y0, y1 = shell(*SIZE['garage'], 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.42, .4, .38, .78)])
+    x0, x1, y0, y1 = shell('garage', 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.44, .34, .38, .78)])
     skirting(x0, x1, y0, y1, 'graphite')
 
     # --- mur de brique (gauche) : etabli, outils, velo, tableau blanc
-    with on_left_wall(x0, -.01, .38):
-        window(.82, .4, 3)
-    with on_left_wall(x0 + .1, .8, 0, K):
+    with on_left_wall(x0, -.05, .38):
+        window(.78, .4, 3)
+    with on_left_wall(x0 + .1, .72, 0, K):
         P.workbench(.98)
-    with on_left_wall(x0 + .012, .8, .54, K):
+    with on_left_wall(x0 + .012, .72, .54, K):
         P.pegboard()
-    with on_left_wall(x0 + .08, .0, 0, K * 1.1):
+    with on_left_wall(x0 + .08, -.04, 0, K * 1.1):
         P.bike()
-    with group((x0 + .13, -.46, 0), .3, K):
+    with group((x0 + .13, -.5, 0), .3, K):
         P.carton(.24, .2, .18)
         with group((0, 0, .18), -.35):
             P.carton(.17, .15, .11, 'carton_l')
-    with on_left_wall(x0 + .01, -.96, .56):
-        P.whiteboard(.68, .36)
-    with group((x0 + .16, -.88, 0), -.2, K):
-        P.carton(.26, .2, .14, 'carton_l')
-    with group((x0 + .12, -1.44, 0), 0, K):
+    with on_left_wall(x0 + .01, -.86, .56):
+        P.whiteboard(.6, .34)
+    with group((x0 + .12, -1.16, 0), 0, K):
         P.plant(.7, 'coral', 17, 11, .1)
 
-    # --- mur du fond droit : canape de recup, porte de garage, rayonnage
+    # --- mur du fond droit : canape de recup, porte de garage, tableau des ventes
     with group((x0 + .12, y1 - .13, 0), 0, K):
         P.floor_lamp()
-    with group((-.6, y1 - .15, 0), 0, K):
-        P.sofa(1.16, 'mist_d')
-        P.cushion('coral', (-.36, .02, .27), .2)
-    with group((-.56, y1 - .42, 0), .1, K):
-        P.carton(.26, .18, .14)
-        with group((.03, 0, .14)):
-            P.mug('coral')
-    with group((.72, y1 - .01, 0)):
-        P.garage_door(1.56, .8)
-    with group((1.66, y1 - .13, 0), .2, K):
-        P.carton(.24, .2, .18)
-        with group((0, 0, .18), -.35):
-            P.carton(.17, .15, .11, 'carton_l')
-    with group((2.08, y1 - .11, 0), 0, K):
-        P.steel_shelf(.96, .98)
-    with group((2.9, y1 - .1, 0)):
-        P.pole_panel('sales', .84, .5)
-    with group((3.46, y1 - .13, 0), 0, K):
-        P.plant(.74, 'white', 17, 3, .1)
+    with group((x0 + .54, y1 - .15, 0), 0, K):
+        P.sofa(1.1, 'mist_d')
+        P.cushion('coral', (-.34, .02, .27), .2)
+    with group((.31, y1 - .01, 0)):
+        P.garage_door(1.02, .8)
+    with group((1.07, y1 - .1, 0)):
+        P.pole_panel('sales', .48, .5)
 
     # guirlande d'ampoules
-    pts = [(-1.08 + i * .4, y1 - .02, .89 - .045 * math.sin(i % 4 / 3 * PI)) for i in range(13)]
+    pts = [(x0 + .08 + i * .4, y1 - .02, .89 - .045 * math.sin(i % 4 / 3 * PI)) for i in range(13)]
     pts = [p for p in pts if p[0] < x1]
     for p, q in zip(pts, pts[1:]):
         rod(p, q, .003, 'black')
@@ -270,7 +275,7 @@ def room_garage():
 def room_office():
     K = DECOR_K
     lw, rw = (-1.05, -2.3, -3.5), (1.7, 2.85, 4.0)    # centres des fenetres
-    x0, x1, y0, y1 = shell(*SIZE['office'], 'parquet', 'olive', 'olive', 'slab',
+    x0, x1, y0, y1 = shell('office', 'parquet', 'olive', 'olive', 'slab',
                            op_l=[(c - .46, c + .46, .36, .8) for c in lw],
                            op_r=[(c - .46, c + .46, .36, .8) for c in rw])
     skirting(x0, x1, y0, y1, 'olive_d')
@@ -373,10 +378,10 @@ def room_office():
 
 
 # --------------------------------------------------------------------- pilote
-def room_frame(rows, cols, width):
+def room_frame(level, width):
     """Cadre la piece dans une texture carree et renvoie (tile_px, cible)."""
-    x0, x1 = -.5 - BACK - .13, cols - .5 + FRONT
-    y1, y0 = .5 + BACK + .13, -(rows - .5) - FRONT
+    x0, x1, y0, y1 = extent(level)
+    x0, y1 = x0 - .13, y1 + .13                       # epaisseur des murs
     u = (x1 - x0 + y1 - y0) / kit.SQRT2
     tile_px = kit.SQRT2 * width / (u * 1.015)
     # milieu horizontal, et milieu vertical entre haut des murs et bas du socle
@@ -395,21 +400,26 @@ def assets():
             yield f'chair_{k}_{r}', (lambda k=k, r=r: chair(k, r)), 'chair'
             if r >= 2:
                 yield f'back_{k}_{r}', (lambda k=k, r=r: back(k, r)), 'chair'
+    for k in AMENITIES:                               # deux orientations, face a la camera
+        for r in (0, 1):
+            yield f'amenity_{k}_{r}', (lambda k=k, r=r: amenity(k, r)), k
     yield 'build', build, 'furniture'
     for p in PROFILES:
         yield f'char_{p}_neutral_0', (lambda p=p: char(p, 'neutral', 0)), 'char'   # sur le banc
         for k in ZONES:
             for r in ROTATIONS:
                 yield f'char_{p}_{k}_{r}', (lambda p=p, k=k, r=r: char(p, k, r)), 'char'
-    yield 'room_garage', room_garage, SIZE['garage']
-    yield 'room_office', room_office, SIZE['office']
+    yield 'room_garage', room_garage, ('garage',)
+    yield 'room_office', room_office, ('office',)
     for level in PLANS:
-        yield f'carpet_{level}', (lambda level=level: carpets(level)), SIZE[level]
+        yield f'carpet_{level}', (lambda level=level: carpets(level)), (level,)
 
 
 def framing(kind, draft):
     if kind == 'furniture':
         return (*FURNITURE, (.06, .1, .12))
+    if kind in AMENITIES:
+        return (*AMENITIES[kind], (0, 0, .13 if kind != 'amphi' else .3))
     if kind == 'char':
         return (*CHARACTER, (.05, .05, .215))
     if kind == 'chair':
@@ -428,8 +438,9 @@ def export(png, webp):
 
 
 def room_bounds():
-    for name, (rows, cols) in SIZE.items():
-        back, fc, fr = .5 + BACK + .13, cols - .5 + FRONT, rows - .5 + FRONT
+    for name in PLANS:
+        x0, x1, y0, y1 = extent(name)
+        back, fc, fr = y1 + .13, x1, -y0
         up = kit.COS30 / kit.SQRT2
         yield (f'  {name}: {{ left: {-(back + fr) / 2:.4f}, right: {(fc + back) / 2:.4f}, '
                f'top: {-back / 2 - (WALL_H + .02) * up:.4f}, bottom: {(fc + fr) / 4 + .16 * up:.4f} }},')
@@ -453,6 +464,8 @@ def write_manifest():
                 '// Siege d\'un poste par rapport au centre de la case, en largeurs de case,\n'
                 '// pour chacune des quatre orientations.\n'
                 f'export const SEATS = [\n{seats}\n] as const;\n\n'
+                '// Cote d\'une case dans chaque bureau ; 1 = l\'unite de toutes les tailles ci-dessus.\n'
+                'export const CELL = { ' + ', '.join(f'{k}: {v}' for k, v in CELL.items()) + ' } as const;\n\n'
                 '// Emprise de chaque piece (murs compris) autour du centre de la case (0,0),\n'
                 '// en largeurs de case : sert a la cadrer a l\'ecran.\n'
                 'export const ROOM_BOUNDS = {\n' + '\n'.join(room_bounds()) + '\n} as const;\n')

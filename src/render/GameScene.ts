@@ -5,6 +5,7 @@ import { aiDecide } from '../core/aiPlayer';
 import { createInitialState, type GameState } from '../core/gamestate';
 import { tick } from '../core/simulation';
 import { Hud } from '../ui/Hud';
+import { AmenityRenderer } from './AmenityRenderer';
 import { BoardRenderer } from './BoardRenderer';
 import { EmployeeRenderer } from './EmployeeRenderer';
 import { InputController } from './InputController';
@@ -44,6 +45,7 @@ export class GameScene extends Phaser.Scene {
   // Player renderers (left side)
   private board!: BoardRenderer;
   private zones!: ZoneRenderer;
+  private amenities!: AmenityRenderer;
   private employeesR!: EmployeeRenderer;
 
   // AI renderers (right side)
@@ -96,6 +98,7 @@ export class GameScene extends Phaser.Scene {
     this.ensureProjection();
     this.board = new BoardRenderer(this, playerLayer);
     this.zones = new ZoneRenderer(this, playerLayer);
+    this.amenities = new AmenityRenderer(this, playerLayer);
     this.employeesR = new EmployeeRenderer(this, playerLayer, uiLayer);
 
     // --- État IA + renderers (à droite, sans banc) ---
@@ -172,7 +175,7 @@ export class GameScene extends Phaser.Scene {
   /** Chaque plateau est cadré dans la largeur de sa propre caméra. */
   private createProjection(level: OfficeLevel, width: number): Projection {
     const l = computeBoardLayout(level, width);
-    return new IsoProjection(l.originX, l.originY, l.tileWidth, l.tileHeight);
+    return new IsoProjection(l.originX, l.originY, l.tileWidth, l.tileHeight, l.itemWidth);
   }
 
   /** Point ÉCRAN → case d'un pôle (personnage d'abord, sinon le sol), ou null. */
@@ -320,10 +323,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Synchronisation des renderers.
+    this.controller.forgetDeparted();
     const selected = this.controller.selectedEmployeeId;
     const zoom = this.cameras.main.zoom;
     this.board.sync(this.state, this.projection, this.hoveredTile, selected);
     this.zones.sync(this.state, this.projection, zoom, this.hoveredTile, deltaMs);
+    this.amenities.sync(this.state, this.projection, zoom, this.hoveredTile, deltaMs);
     this.employeesR.sync(this.state, this.projection, zoom, this.hoveredTile, selected, deltaMs);
     this.hud.sync(this.state, this.aiState, selected);
 

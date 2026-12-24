@@ -1,8 +1,10 @@
 import type { Balance } from '../config/balance';
+import type { Amenity } from './amenity';
 import type { Client } from './client';
 import { createEmployee, type Employee } from './employee';
 import { createOffice, type Office } from './office';
 import type { Resources } from './resources';
+import type { ZoneType } from './types';
 import type { Zone } from './zone';
 
 export interface Flags {
@@ -13,6 +15,13 @@ export interface Flags {
   mvpUpgradeLevel: number;
 }
 
+/** Trace d'un départ, pour prévenir le joueur. */
+export interface Departure {
+  profile: Employee['profile'];
+  /** Département quitté, ou null s'il était sur le banc. */
+  zoneType: ZoneType | null;
+}
+
 /**
  * État complet du monde. Données pures (sérialisables), aucune référence
  * à Phaser ni aux pixels. Le rendu lit cet état ; les commandes le mutent.
@@ -20,7 +29,10 @@ export interface Flags {
 export interface GameState {
   office: Office;
   zones: Zone[];
+  amenities: Amenity[];
   employees: Employee[];
+  /** Employés partis depuis le début de la partie, du plus ancien au plus récent. */
+  departures: Departure[];
   clients: Client[];
   resources: Resources;
   flags: Flags;
@@ -39,7 +51,7 @@ export interface GameState {
   gameOver: boolean;
   gameOverReason: string | null;
   /** Compteurs d'identifiants. */
-  nextZoneId: number;
+  nextZoneId: number; // zones et aménagements
   nextEmployeeId: number;
   nextClientId: number;
 }
@@ -50,13 +62,15 @@ export function createInitialState(balance: Balance): GameState {
   const employees: Employee[] = [];
   for (let i = 0; i < balance.start.cofounders; i++) {
     // Les employés de départ sont des cofounders (couleur distinctive).
-    employees.push(createEmployee(i + 1, balance.employee.salaryPerSec, true, 1.0, 'cofounder'));
+    employees.push(createEmployee(i + 1, balance.employee.salaryPerSec, balance.happiness.max, true, 1.0, 'cofounder'));
   }
 
   return {
     office,
     zones: [],
+    amenities: [],
     employees,
+    departures: [],
     clients: [],
     resources: { cash: balance.resources.startingCash, tech: 0, brand: 0 },
     flags: { mvpLaunched: false, mvpUpgradeLevel: 0 },

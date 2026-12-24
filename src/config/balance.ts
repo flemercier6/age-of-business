@@ -66,6 +66,8 @@ export const BALANCE = {
       salaryPerSec: 0,
       /** La zone produit à demi-vitesse. */
       productionMultiplier: 0.5,
+      /** Durée moyenne avant son départ, à un bonheur de 3/5 (voir `happiness`). */
+      staySec: 180,
     },
     manager: {
       cashCost: 400,
@@ -73,6 +75,7 @@ export const BALANCE = {
       salaryPerSec: 0,
       /** Production nominale. */
       productionMultiplier: 1.0,
+      staySec: 480,
     },
     headOf: {
       cashCost: 900,
@@ -81,8 +84,54 @@ export const BALANCE = {
       salaryPerSec: 0,
       /** La zone produit au double du rythme nominal. */
       productionMultiplier: 2.0,
+      staySec: 960,
     },
   },
+
+  /**
+   * Bonheur : de 1 (furieux) à 5 (ravi) pour chaque recrue. Un départ est tiré
+   * au hasard en continu ; il est d'autant plus rapide que le bonheur est bas,
+   * et d'autant plus lent que le profil est élevé (`profiles.*.staySec`).
+   * Les cofondateurs ne partent pas : c'est leur entreprise.
+   */
+  happiness: {
+    max: 5,
+    /** Bonheur à l'embauche. */
+    start: 4,
+    /** Niveaux perdus par seconde : l'usure au travail, l'ennui sur le banc. */
+    lossPerSecWorking: 1 / 120,
+    lossPerSecOnBench: 1 / 30,
+    /** Vitesse de départ aux niveaux 1, 2, 3, 4 et 5 (2 = part deux fois plus vite),
+     *  progressive entre deux niveaux. */
+    leaveSpeed: [4, 2, 1, 0.5, 0.25],
+    /** Team building : remonte le bonheur de toute l'équipe d'un coup. */
+    teamBuilding: { costPerEmployee: 100, gain: 2 },
+  },
+
+  /**
+   * Aménagements : posés sur des cases libres d'un pôle, à la place de postes.
+   * - `size`       : [rangées, colonnes] occupées, d'un seul tenant dans un pôle ;
+   * - `mood`       : niveaux d'humeur en plus pour toute l'équipe ;
+   * - `output`     : part de production en plus, pour ceux que désigne `reach` ;
+   * - `reach`      : 'all' = toute l'entreprise, 'pole' = le pôle qui l'accueille,
+   *                  'engineering' = l'Engineering, seul pôle où il se construit ;
+   * - `unique`     : un seul exemplaire (par pôle quand l'effet s'y limite), sinon autant
+   *                  qu'on veut, dans la limite des cases libres ;
+   * - `cashPerSec` : coût de fonctionnement, en continu dès la mise en service.
+   */
+  amenities: {
+    coffee: { cost: 200, cashPerSec: 0, size: [1, 1], mood: 0.4, output: 0, reach: 'all', unique: true },
+    arcade: { cost: 350, cashPerSec: 0, size: [1, 1], mood: 0.5, output: 0, reach: 'all', unique: true },
+    pingPong: { cost: 500, cashPerSec: 0, size: [1, 1], mood: 0.6, output: 0, reach: 'all', unique: true },
+    lounge: { cost: 800, cashPerSec: 0, size: [1, 1], mood: 0.8, output: 0, reach: 'all', unique: true },
+    kitchen: { cost: 1200, cashPerSec: 0, size: [1, 1], mood: 1, output: 0, reach: 'all', unique: true },
+    phoneBox: { cost: 400, cashPerSec: 0, size: [1, 1], mood: 0, output: 0.1, reach: 'pole', unique: true },
+    meetingRoom: { cost: 900, cashPerSec: 0, size: [1, 2], mood: 0, output: 0.2, reach: 'pole', unique: true },
+    amphi: { cost: 2500, cashPerSec: 0, size: [2, 2], mood: 0, output: 0.25, reach: 'all', unique: true },
+    servers: { cost: 400, cashPerSec: 1, size: [1, 1], mood: 0, output: 0.5, reach: 'engineering', unique: false },
+  },
+  /** Durée des travaux d'un aménagement, en secondes. */
+  amenityBuildTimeSec: 20,
 
   /** Zones de département (1 case = 1 zone = 1 employé max). */
   zones: {
@@ -131,9 +180,9 @@ export const BALANCE = {
      * et il faut que le MVP soit déjà lancé.
      */
     upgrades: [
-      { techCost: 100, revenuePerPaymentBonus: 2 },
-      { techCost: 350, revenuePerPaymentBonus: 5 },
-      { techCost: 600, revenuePerPaymentBonus: 10 },
+      { techCost: 80, revenuePerPaymentBonus: 2 },
+      { techCost: 150, revenuePerPaymentBonus: 5 },
+      { techCost: 250, revenuePerPaymentBonus: 10 },
     ],
   },
 
@@ -146,7 +195,8 @@ export const BALANCE = {
   },
 
   /**
-   * Bureaux (V1 : 2 niveaux). Le plafond de population vient DU BUREAU.
+   * Bureaux (V1 : 2 niveaux). L'ESPACE vient DU BUREAU : c'est le nombre de cases
+   * de ses pôles, chacune prise par un poste ou par un aménagement.
    * On indexe par niveau ('garage' | 'office') ; relocateCost est à part.
    *
    * `plan` : une chaîne par rangée, une lettre par case. Chaque case appartient
@@ -157,16 +207,13 @@ export const BALANCE = {
    */
   offices: {
     garage: {
-      plan: ['SSSS', 'EEMM'],
-      /** Plafond de population (nombre max d'employés). */
-      populationCap: 6,
+      plan: ['SS', 'EM'],
     },
     office: {
       plan: ['SSSSS', 'SSSSS', '.....', 'EE.MM', 'EE.MM'],
-      populationCap: 12,
     },
     /** Coût CASH du "Déménager" (Garage -> Bureau). Les postes rejoignent leur pôle. */
-    relocateCost: 6000,
+    relocateCost: 4000,
   },
 
   /** État initial de la partie. */
@@ -187,11 +234,13 @@ export const BALANCE = {
        * CASH auquel l'IA ne touche jamais : c'est ce qui l'empêche de faire
        * faillite. C'est aussi le réglage de DIFFICULTÉ — plus la réserve est
        * grosse, plus l'IA grandit lentement (victoire médiane en simulation :
-       * 300 $ → 10 min 30, 1500 $ → 12 min 45, 3000 $ → 15 min 20).
+       * 300 $ → 10 min 20, 1500 $ → 12 min 30, 3000 $ → 16 min).
        */
       cashReserve: 1500,
       /** Zones Engineering visées ; toutes les autres places vont aux Sales. */
       engineeringZones: 2,
+      /** Elle offre un team building quand l'humeur moyenne passe sous ce niveau. */
+      teamBuildingBelow: 3,
     },
   },
 } as const;

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import type { Command } from '../core/commands';
 import type { GameState } from '../core/gamestate';
-import { employeeAt, zoneAt } from '../core/selectors';
+import { amenityAt, employeeAt, zoneAt } from '../core/selectors';
 import type { GridPos } from '../core/types';
 import type { Hud } from '../ui/Hud';
 import type { EmployeeRenderer } from './EmployeeRenderer';
@@ -11,7 +11,7 @@ import { CANVAS, PLAYER_W } from './theme';
  * Traduit les entrées en Command.
  * - Clic gauche  : sélectionner un employé / ouvrir un menu — jamais d'assignation.
  * - Clic droit   : assigner l'employé sélectionné à la zone sous le curseur.
- * - R            : pivoter le poste survolé (à défaut, celui de l'employé sélectionné).
+ * - R            : pivoter le poste ou l'aménagement survolé (à défaut, celui de l'employé sélectionné).
  * - ESPACE       : pause.
  * GameScene filtre drag vs clic et appelle handleClick / handleRightClick.
  */
@@ -81,14 +81,19 @@ export class InputController {
     this.selectedEmployeeId = null;
   }
 
-  /** Pivote le poste sous le curseur, ou celui de l'employé sélectionné. */
+  /** Pivote le poste ou l'aménagement sous le curseur, ou celui de l'employé sélectionné. */
   private rotateAt(screenX: number, screenY: number): void {
     if (this.hud.isMenuOpen()) return;
     const pos = screenX <= PLAYER_W ? this.pickTile(screenX, screenY) : null;
-    const zone =
-      (pos && zoneAt(this.state, pos)) ??
+    const target =
+      (pos && (zoneAt(this.state, pos) ?? amenityAt(this.state, pos))) ??
       this.state.zones.find((z) => this.selectedEmployeeId !== null && z.assignedEmployeeId === this.selectedEmployeeId);
-    if (zone) this.dispatch({ kind: 'rotateZone', zoneId: zone.id });
+    if (target) this.dispatch({ kind: 'rotate', id: target.id });
+  }
+
+  /** Désélectionne un employé qui vient de quitter l'entreprise. */
+  forgetDeparted(): void {
+    if (!this.state.employees.some((e) => e.id === this.selectedEmployeeId)) this.selectedEmployeeId = null;
   }
 
   // ---- Private helpers ----
@@ -135,6 +140,8 @@ export class InputController {
       return;
     }
 
-    this.hud.openBuildMenu(pos);
+    const amenity = amenityAt(this.state, pos);
+    if (amenity) this.hud.openAmenityMenu(amenity);
+    else this.hud.openBuildMenu(pos);
   }
 }

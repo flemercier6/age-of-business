@@ -1,9 +1,21 @@
 import type { Balance } from '../config/balance';
+import { createAmenity } from './amenity';
 import { createEmployee } from './employee';
 import type { GameState } from './gamestate';
 import { createOffice, poleAt, poleCells } from './office';
-import { population, zoneAt } from './selectors';
-import type { EmployeeProfile, GridPos, Rotation } from './types';
+import {
+  amenityBlocker,
+  amenityPole,
+  findSpot,
+  isOccupied,
+  moodLevel,
+  moodOf,
+  population,
+  recruits,
+  teamBuildingCost,
+  zoneAt,
+} from './selectors';
+import type { AmenityType, EmployeeProfile, GridPos, Rotation } from './types';
 import { createZone } from './zone';
 
 /**
@@ -16,7 +28,10 @@ export type Command =
   | { kind: 'assign'; employeeId: number; pos: GridPos }
   | { kind: 'unassign'; employeeId: number }
   | { kind: 'recruit'; profile: EmployeeProfile; zoneId: number }
-  | { kind: 'rotateZone'; zoneId: number }
+  | { kind: 'teamBuilding' }
+  | { kind: 'rotate'; id: number }
+  | { kind: 'buildAmenity'; pos: GridPos; amenity: AmenityType }
+  | { kind: 'removeAmenity'; id: number }
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
   | { kind: 'upgradeMvp' }
   | { kind: 'relocate' };
@@ -42,8 +57,14 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return unassign(s, cmd.employeeId);
     case 'recruit':
       return recruit(s, cmd.profile, cmd.zoneId, b);
-    case 'rotateZone':
-      return rotateZone(s, cmd.zoneId);
+    case 'teamBuilding':
+      return teamBuilding(s, b);
+    case 'rotate':
+      return rotate(s, cmd.id, b);
+    case 'buildAmenity':
+      return buildAmenity(s, cmd.pos, cmd.amenity, b);
+    case 'removeAmenity':
+      return removeAmenity(s, cmd.id);
     case 'launchMvp':
       return launchMvp(s, cmd.mvpType, b);
     case 'upgradeMvp':
@@ -68,7 +89,7 @@ function upgradeMvp(s: GameState, b: Balance): CommandResult {
 function buildZone(s: GameState, pos: GridPos, b: Balance): CommandResult {
   const type = poleAt(s.office, pos);
   if (!type) return fail('Aucun pôle ici');
-  if (zoneAt(s, pos)) return fail('Case déjà occupée');
+  if (isOccupied(s, pos)) return fail('Case déjà occupée');
   const cost = b.zones[type].buildCost;
   if (s.resources.cash < cost) return fail('CASH insuffisant');
   s.resources.cash -= cost;
@@ -76,11 +97,40 @@ function buildZone(s: GameState, pos: GridPos, b: Balance): CommandResult {
   return ok();
 }
 
-/** Pivote un poste d'un quart de tour (gratuit, y compris pendant le chantier). */
-function rotateZone(s: GameState, zoneId: number): CommandResult {
-  const zone = s.zones.find((z) => z.id === zoneId);
-  if (!zone) return fail('Zone introuvable');
-  zone.rotation = ((zone.rotation + 1) % 4) as Rotation;
+/** Installe un aménagement qui passe par la case `pos`, à la place de postes. */
+function buildAmenity(s: GameState, pos: GridPos, type: AmenityType, b: Balance): CommandResult {
+  const blocker = amenityBlocker(s, type, pos, b);
+  const spot = findSpot(s, type, pos, b);
+  if (blocker || !spot) return fail(blocker ?? 'Aucun pôle ici');
+  s.resources.cash -= b.amenities[type].cost;
+  s.amenities.push(createAmenity(s.nextZoneId++, type, spot, b.amenityBuildTimeSec));
+  return ok();
+}
+
+/** Libère la place occupée par un aménagement, sans remboursement. */
+function removeAmenity(s: GameState, id: number): CommandResult {
+  const index = s.amenities.findIndex((a) => a.id === id);
+  if (index < 0) return fail('Aménagement introuvable');
+  s.amenities.splice(index, 1);
+  return ok();
+}
+
+/**
+ * Pivote un poste d'un quart de tour, ou change l'orientation d'un aménagement
+ * s'il a la place de tourner. Gratuit, y compris pendant les travaux.
+ */
+function rotate(s: GameState, id: number, b: Balance): CommandResult {
+  const zone = s.zones.find((z) => z.id === id);
+  if (zone) {
+    zone.rotation = ((zone.rotation + 1) % 4) as Rotation;
+    return ok();
+  }
+  const amenity = s.amenities.find((a) => a.id === id);
+  if (!amenity) return fail('Rien à pivoter ici');
+  const turned = amenity.rotation === 0 ? 1 : 0;
+  const spot = amenity.cells.map((c) => findSpot(s, amenity.type, c, b, [turned], amenity)).find((x) => x !== null);
+  if (!spot) return fail('Pas la place de pivoter');
+  Object.assign(amenity, spot);
   return ok();
 }
 
@@ -114,7 +164,7 @@ function unassign(s: GameState, employeeId: number): CommandResult {
 }
 
 function recruit(s: GameState, profile: EmployeeProfile, zoneId: number, b: Balance): CommandResult {
-  if (population(s) >= s.office.populationCap) return fail('Plafond de population atteint');
+  if (population(s) >= s.office.space) return fail('Plus de place dans les locaux');
 
   const zone = s.zones.find((z) => z.id === zoneId);
   if (!zone) return fail('Zone introuvable');
@@ -128,12 +178,25 @@ function recruit(s: GameState, profile: EmployeeProfile, zoneId: number, b: Bala
   s.resources.cash -= cfg.cashCost;
   s.resources.brand -= cfg.brandCost;
 
-  const emp = createEmployee(s.nextEmployeeId++, cfg.salaryPerSec, false, cfg.productionMultiplier, profile);
+  const emp = createEmployee(s.nextEmployeeId++, cfg.salaryPerSec, b.happiness.start, false, cfg.productionMultiplier, profile);
   s.employees.push(emp);
 
   emp.assignedZoneId = zone.id;
   zone.assignedEmployeeId = emp.id;
 
+  return ok();
+}
+
+/** Remonte l'humeur de toutes les recrues, au poste comme sur le banc. */
+function teamBuilding(s: GameState, b: Balance): CommandResult {
+  const { max, teamBuilding: cfg } = b.happiness;
+  const team = recruits(s);
+  if (team.length === 0) return fail('Aucune recrue à motiver');
+  if (team.every((e) => moodLevel(moodOf(e, s, b)) >= max)) return fail('L’équipe est déjà ravie');
+  const cost = teamBuildingCost(s, b);
+  if (s.resources.cash < cost) return fail('CASH insuffisant');
+  s.resources.cash -= cost;
+  for (const e of team) e.happiness = Math.min(max, e.happiness + cfg.gain);
   return ok();
 }
 
@@ -153,13 +216,21 @@ function relocate(s: GameState, b: Balance): CommandResult {
   if (s.office.level !== 'garage') return fail('Déjà au niveau maximum');
   if (s.resources.cash < b.offices.relocateCost) return fail('CASH insuffisant');
   s.resources.cash -= b.offices.relocateCost;
+  // Chacun rejoint son pôle dans les nouveaux locaux, plus grands pour tous les pôles :
+  // les aménagements d'abord, du plus grand au plus petit, puis les postes.
+  const { zones } = s;
+  const amenities = s.amenities.map((a) => ({ a, pole: amenityPole(s, a) }));
+  amenities.sort((x, y) => y.a.cells.length - x.a.cells.length);
   s.office = createOffice('office', b);
-  // Chaque poste rejoint son pôle dans les nouveaux locaux (plus grands pour chacun).
-  const free = {
-    engineering: poleCells(s.office, 'engineering'),
-    marketing: poleCells(s.office, 'marketing'),
-    sales: poleCells(s.office, 'sales'),
-  };
-  for (const zone of s.zones) zone.pos = free[zone.type].shift() ?? zone.pos;
+  s.zones = [];
+  s.amenities = [];
+  for (const { a, pole } of amenities) {
+    const spots = pole ? poleCells(s.office, pole).map((c) => findSpot(s, a.type, c, b)) : [];
+    s.amenities.push(Object.assign(a, spots.find((x) => x !== null)));
+  }
+  for (const zone of zones) {
+    zone.pos = poleCells(s.office, zone.type).find((c) => !isOccupied(s, c)) ?? zone.pos;
+    s.zones.push(zone);
+  }
   return ok();
 }

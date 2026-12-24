@@ -22,6 +22,18 @@ export type Rotation = 0 | 1 | 2 | 3;
 /** Profil d'un employé recruté (détermine coût, salaire et multiplicateur de production). */
 export type EmployeeProfile = 'stagiaire' | 'manager' | 'headOf';
 
+/** Aménagements : les cinq premiers améliorent l'humeur, les autres la production. */
+export type AmenityType =
+  | 'coffee'
+  | 'arcade'
+  | 'pingPong'
+  | 'lounge'
+  | 'kitchen'
+  | 'phoneBox'
+  | 'meetingRoom'
+  | 'amphi'
+  | 'servers';
+
 /** Niveaux de bureau de la V1. */
 export type OfficeLevel = 'garage' | 'office';
 

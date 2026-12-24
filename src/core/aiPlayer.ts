@@ -2,7 +2,7 @@ import type { Balance } from '../config/balance';
 import { applyCommand, type Command } from './commands';
 import type { GameState } from './gamestate';
 import { poleCells } from './office';
-import { population, unassignedEmployees, zoneAt } from './selectors';
+import { averageMood, population, teamBuildingCost, unassignedEmployees, zoneAt } from './selectors';
 import type { GridPos, ZoneType } from './types';
 
 /**
@@ -18,7 +18,7 @@ import type { GridPos, ZoneType } from './types';
  */
 export function aiDecide(s: GameState, b: Balance): void {
   if (s.gameOver) return;
-  const cmd = launchProduct(s, b) ?? staffZone(s, b) ?? relocate(s, b) ?? buildZone(s, b);
+  const cmd = launchProduct(s, b) ?? staffZone(s, b) ?? cheerTeam(s, b) ?? relocate(s, b) ?? buildZone(s, b);
   if (cmd) applyCommand(s, cmd, b);
 }
 
@@ -45,21 +45,27 @@ function staffZone(s: GameState, b: Balance): Command | null {
   const [free] = unassignedEmployees(s);
   if (free) return { kind: 'assign', employeeId: free.id, pos: zone.pos };
   // Pas de stagiaire : il bloquerait une place à demi-rendement jusqu'à la fin.
-  if (population(s) >= s.office.populationCap || !canAfford(s, b.profiles.manager.cashCost, b)) return null;
+  if (population(s) >= s.office.space || !canAfford(s, b.profiles.manager.cashCost, b)) return null;
   return { kind: 'recruit', profile: 'manager', zoneId: zone.id };
+}
+
+/** Team building quand le moral baisse : moins cher que de remplacer les départs. */
+function cheerTeam(s: GameState, b: Balance): Command | null {
+  const morale = averageMood(s, b);
+  const low = morale !== null && morale < b.competition.ai.teamBuildingBelow;
+  return low && canAfford(s, teamBuildingCost(s, b), b) ? { kind: 'teamBuilding' } : null;
 }
 
 /** Déménage une fois le garage plein et occupé, quand les clients commencent à payer. */
 function relocate(s: GameState, b: Balance): Command | null {
   const staffed = s.zones.every((z) => z.assignedEmployeeId !== null);
-  const full = staffed && (s.zones.length >= s.office.populationCap || !nextCell(s, b));
+  const full = staffed && !nextCell(s, b);
   const ready = s.office.level === 'garage' && s.flags.mvpLaunched && full;
   return ready && canAfford(s, b.offices.relocateCost, b) ? { kind: 'relocate' } : null;
 }
 
 /** Construit le prochain poste, seulement s'il y a de quoi l'occuper ensuite. */
 function buildZone(s: GameState, b: Balance): Command | null {
-  if (s.zones.length >= s.office.populationCap) return null;
   const next = nextCell(s, b);
   if (!next) return null;
   const vacant = s.zones.filter((z) => z.assignedEmployeeId === null).length + 1;

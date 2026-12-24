@@ -1,7 +1,15 @@
 import type { Balance } from '../config/balance';
 import { createClient } from './client';
 import type { GameState } from './gamestate';
-import { brandSalesMultiplier, effectiveRevenuePerPayment } from './selectors';
+import {
+  amenityCashCostPerSec,
+  brandSalesMultiplier,
+  effectiveRevenuePerPayment,
+  expectedStaySec,
+  moodOf,
+  poleOutput,
+  recruits,
+} from './selectors';
 
 /**
  * Avance la simulation d'un pas de dt SECONDES.
@@ -23,7 +31,7 @@ export function tick(s: GameState, dt: number, b: Balance): void {
     if (zone.assignedEmployeeId === null) continue;
 
     const emp = s.employees.find((e) => e.id === zone.assignedEmployeeId);
-    const prodMult = emp?.productionMultiplier ?? 1;
+    const prodMult = (emp?.productionMultiplier ?? 1) * poleOutput(s, zone.type, b);
 
     switch (zone.type) {
       case 'engineering': {
@@ -82,13 +90,32 @@ export function tick(s: GameState, dt: number, b: Balance): void {
     r.cash -= salaries * b.payroll.cycleSec;
   }
 
-  // 6) Timer de survie.
+  // 6) Aménagements : fonctionnement et travaux. Puis humeur et départs.
+  r.cash -= amenityCashCostPerSec(s, b) * dt;
+  for (const a of s.amenities) a.buildSecondsRemaining = Math.max(0, a.buildSecondsRemaining - dt);
+  updateTeam(s, dt, b);
+
+  // 7) Timer de survie.
   s.elapsedSec += dt;
 
-  // 7) Faillite.
+  // 8) Faillite.
   if (r.cash <= 0) {
     r.cash = 0;
     s.gameOver = true;
     s.gameOverReason = 'Faillite';
+  }
+}
+
+/** Use l'humeur des recrues, puis tire au sort celles qui quittent l'entreprise. */
+function updateTeam(s: GameState, dt: number, b: Balance): void {
+  const h = b.happiness;
+  for (const e of recruits(s)) {
+    const loss = e.assignedZoneId === null ? h.lossPerSecOnBench : h.lossPerSecWorking;
+    e.happiness = Math.max(1, e.happiness - loss * dt);
+    if (Math.random() >= dt / expectedStaySec(e.profile, moodOf(e, s, b), b)) continue;
+    const zone = s.zones.find((z) => z.assignedEmployeeId === e.id);
+    if (zone) zone.assignedEmployeeId = null;
+    s.employees.splice(s.employees.indexOf(e), 1);
+    s.departures.push({ profile: e.profile, zoneType: zone?.type ?? null });
   }
 }

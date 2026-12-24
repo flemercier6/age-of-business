@@ -20,6 +20,7 @@ export class IsoProjection implements Projection {
     private readonly originY: number,
     public readonly tileWidth: number,
     public readonly tileHeight: number,
+    public readonly itemWidth: number = tileWidth,
   ) {
     this.hw = tileWidth / 2;
     this.hh = tileHeight / 2;

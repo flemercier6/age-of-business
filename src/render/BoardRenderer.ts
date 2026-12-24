@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/gamestate';
 import { poleAt } from '../core/office';
-import { zoneAt } from '../core/selectors';
+import { amenityAt, zoneAt } from '../core/selectors';
 import type { GridPos } from '../core/types';
 import type { Projection } from './projection/Projection';
 import { addSprite, placeSprite } from './sprites';
@@ -32,8 +32,8 @@ export class BoardRenderer {
 
   sync(state: GameState, proj: Projection, hoveredTile: GridPos | null, selectedId: number | null): void {
     const origin = proj.tileToScreen({ row: 0, col: 0 });
-    placeSprite(this.room, `room_${state.office.level}`, origin.x, origin.y, proj.tileWidth);
-    placeSprite(this.carpet, `carpet_${state.office.level}`, origin.x, origin.y, proj.tileWidth);
+    placeSprite(this.room, `room_${state.office.level}`, origin.x, origin.y, proj.itemWidth);
+    placeSprite(this.carpet, `carpet_${state.office.level}`, origin.x, origin.y, proj.itemWidth);
     this.carpet.setAlpha(CARPET_ALPHA[state.office.level]);
 
     this.marks.clear();
@@ -45,12 +45,15 @@ export class BoardRenderer {
         if (!poleAt(state.office, pos)) continue; // allée
         const hovered = hoveredTile?.row === row && hoveredTile?.col === col;
         const zone = zoneAt(state, pos);
-        if (!zone) {
+        const amenity = zone ? undefined : amenityAt(state, pos);
+        if (amenity) {
+          if (hovered) this.drawOutline(proj, amenity.cells, COLORS.floorMark, 0.9);
+        } else if (!zone) {
           this.drawFreeTile(proj, pos, hovered);
         } else if (selectedId !== null && zone.assignedEmployeeId === selectedId) {
-          this.drawOutline(proj, pos, COLORS.selection, 1);
+          this.drawOutline(proj, [pos], COLORS.selection, 1);
         } else if (hovered) {
-          this.drawOutline(proj, pos, COLORS.floorMark, 0.9);
+          this.drawOutline(proj, [pos], COLORS.floorMark, 0.9);
         }
       }
     }
@@ -93,9 +96,20 @@ export class BoardRenderer {
     return [p.x, p.y, q.x, q.y];
   }
 
-  private drawOutline(proj: Projection, pos: GridPos, color: number, alpha: number): void {
-    const c = proj.tileToScreen(pos);
+  /** Contour d'un rectangle de cases. */
+  private drawOutline(proj: Projection, cells: GridPos[], color: number, alpha: number): void {
+    const r = 0.46;
+    const rows = cells.map((c) => c.row);
+    const cols = cells.map((c) => c.col);
+    const [top, bottom] = [Math.min(...rows) - r, Math.max(...rows) + r];
+    const [left, right] = [Math.min(...cols) - r, Math.max(...cols) + r];
+    const corners = [
+      { row: top, col: left },
+      { row: top, col: right },
+      { row: bottom, col: right },
+      { row: bottom, col: left },
+    ];
     this.outline.lineStyle(Math.max(2 * DPR, proj.tileWidth * 0.018), color, alpha);
-    this.outline.strokePoints(proj.tilePolygon(pos).map((p) => lerp(c, p, 0.92)), true, true);
+    this.outline.strokePoints(corners.map((p) => proj.tileToScreen(p)), true, true);
   }
 }

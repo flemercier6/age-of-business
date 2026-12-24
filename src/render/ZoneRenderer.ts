@@ -3,10 +3,11 @@ import type { GameState } from '../core/gamestate';
 import type { GridPos, Rotation } from '../core/types';
 import type { Zone } from '../core/zone';
 import { Pill, pillFontSize } from './Pill';
+import { drawProgress } from './progress';
 import type { Projection } from './projection/Projection';
 import { SEATS } from './spriteManifest';
 import { addSprite, ease, placeSprite } from './sprites';
-import { COLORS, DEPTH, EMPTY_DESK_ALPHA, ROTATE_HOP, ZONE_DOT, ZONE_LABEL } from './theme';
+import { DEPTH, EMPTY_DESK_ALPHA, ROTATE_HOP, ZONE_DOT, ZONE_LABEL } from './theme';
 
 interface ZoneView {
   /** Nom du département, au survol d'un poste sans employé. */
@@ -87,7 +88,7 @@ export class ZoneRenderer {
     deltaMs: number,
   ): void {
     const { x, y } = proj.tileToScreen(zone.pos);
-    const w = proj.tileWidth;
+    const w = proj.itemWidth;
     const building = zone.buildSecondsRemaining > 0;
     const active = zone.assignedEmployeeId !== null;
 
@@ -125,26 +126,12 @@ export class ZoneRenderer {
     const pillVisible = hovered && !active;
     v.pill.setVisible(pillVisible);
     if (pillVisible) {
-      v.pill.sync(ZONE_LABEL[zone.type], x, y - w * 0.34, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], false, DEPTH.pill(d) + 100);
+      v.pill.sync(ZONE_LABEL[zone.type], x, y - w * 0.34, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], null, false, DEPTH.pill(d) + 100);
     }
 
     v.progress.clear();
     if (building && zone.buildTotalSec > 0) {
-      this.drawProgress(v.progress, zone, x, y - w * 0.3, w, 1 - zone.buildSecondsRemaining / zone.buildTotalSec);
+      drawProgress(v.progress, x, y - w * 0.3, w, 1 - zone.buildSecondsRemaining / zone.buildTotalSec, ZONE_DOT[zone.type]);
     }
-  }
-
-  private drawProgress(g: Phaser.GameObjects.Graphics, zone: Zone, x: number, y: number, tileW: number, t: number): void {
-    const w = tileW * 0.34;
-    const h = tileW * 0.055;
-    const pad = h * 0.28;
-    const innerW = w - pad * 2;
-    const innerH = h - pad * 2;
-    g.fillStyle(COLORS.pill, 0.96);
-    g.fillRoundedRect(x - w / 2, y - h / 2, w, h, h / 2);
-    g.fillStyle(COLORS.progressTrack, 1);
-    g.fillRoundedRect(x - innerW / 2, y - innerH / 2, innerW, innerH, innerH / 2);
-    g.fillStyle(ZONE_DOT[zone.type], 1);
-    g.fillRoundedRect(x - innerW / 2, y - innerH / 2, Math.max(innerH, innerW * t), innerH, innerH / 2);
   }
 }

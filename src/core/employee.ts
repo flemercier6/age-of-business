@@ -13,6 +13,8 @@ export interface Employee {
   /** Profil de recrutement ou 'cofounder' pour les fondateurs de départ. */
   profile: EmployeeProfile | 'cofounder';
   assignedZoneId: number | null;
+  /** Humeur propre, de 1 à 5, sans les aménagements (voir moodOf). Sans effet sur un cofondateur. */
+  happiness: number;
   /** Vrai pour les 2 cofounders de départ (couleur distinctive au rendu). */
   isCofounder: boolean;
 }
@@ -20,9 +22,10 @@ export interface Employee {
 export function createEmployee(
   id: number,
   salaryPerSec: number,
+  happiness: number,
   isCofounder = false,
   productionMultiplier = 1.0,
   profile: EmployeeProfile | 'cofounder' = 'cofounder',
 ): Employee {
-  return { id, salaryPerSec, productionMultiplier, profile, assignedZoneId: null, isCofounder };
+  return { id, salaryPerSec, productionMultiplier, profile, assignedZoneId: null, happiness, isCofounder };
 }
