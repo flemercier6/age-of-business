@@ -2,7 +2,7 @@ import type { Balance, RivalLevel } from '../config/balance';
 import { chooseAttack, playbook, rivalDecide } from './aiPlayer';
 import { createInitialState, type GameState } from './gamestate';
 import { applyIncident, INCIDENTS } from './incident';
-import { handOver, launchAttack, resolveAttack } from './rivalry';
+import { attack, handOver, type AttackOutcome } from './rivalry';
 import { floorsOwned } from './selectors';
 import { tick } from './simulation';
 import type { AttackType, IncidentType } from './types';
@@ -23,8 +23,8 @@ export interface Race {
   lastIncident: { type: IncidentType; impact: number; atSec: number } | null;
   /** Temps avant que le concurrent prépare son prochain coup bas (secondes). */
   nextAttackSec: number;
-  /** Dernier coup bas subi par le joueur : son ampleur, ou l'amende du concurrent s'il est contré. */
-  lastAttack: { type: AttackType; countered: boolean; impact: number; atSec: number } | null;
+  /** Dernier coup bas porté au joueur, pour que l'écran le raconte. */
+  lastAttack: (AttackOutcome & { type: AttackType; atSec: number }) | null;
   winner: 'player' | 'rival' | null;
 }
 
@@ -73,28 +73,19 @@ export function stepRace(race: Race, dt: number, b: Balance): void {
 }
 
 /**
- * Coups bas du concurrent contre le joueur : l'un tombe, puis il en prépare un autre. Il
- * ignore un joueur encore au garage, et n'attaque jamais pendant l'annonce d'un imprévu.
+ * Coups bas du concurrent contre le joueur, sans prévenir. Il ignore un joueur encore au
+ * garage, et ne frappe jamais pendant l'annonce d'un imprévu.
  */
 function stepRivalry(race: Race, dt: number, b: Balance): void {
   const { player, rival, lastAttack } = race;
   handOver(player.divertedClients.splice(0), rival);
 
-  const { threat } = player;
-  if (threat) {
-    threat.inSec -= dt;
-    if (threat.inSec > 0 && !threat.countered) return;
-    const impact = resolveAttack(rival, player, b);
-    race.lastAttack = { type: threat.type, countered: threat.countered, impact, atSec: player.elapsedSec };
-    return;
-  }
-
   if (floorsOwned(player) === 0) return;
   race.nextAttackSec -= dt;
-  if (race.nextAttackSec > 0 || race.incident.inSec <= b.rivalry.noticeSec) return;
+  if (race.nextAttackSec > 0 || race.incident.inSec <= b.incidents.noticeSec) return;
   const type = chooseAttack(rival, player, race.level, lastAttack?.type ?? null, b);
   if (!type) return;
-  launchAttack(rival, player, type, b);
+  race.lastAttack = { type, ...attack(rival, player, type, b), atSec: player.elapsedSec };
   race.nextAttackSec = drawDelay(playbook(race.level, b).attackEverySec);
 }
 

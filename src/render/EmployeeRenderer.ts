@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import type { Employee } from '../core/employee';
 import type { GameState } from '../core/gamestate';
 import { BALANCE } from '../config/balance';
-import { expectedStaySec, moodLevel, moodOf, poachTargets, unassignedEmployees } from '../core/selectors';
+import { expectedStaySec, moodLevel, moodOf, unassignedEmployees } from '../core/selectors';
 import { drawSmiley } from '../ui/smiley';
 import { posEquals, type GridPos, type Rotation, type ZoneType } from '../core/types';
 import { formatStay } from '../ui/format';
@@ -97,7 +97,6 @@ export class EmployeeRenderer {
     const w = proj.itemWidth;
     const allLabels = w * zoom >= MIN_TILE_FOR_LABELS;
     const seen = new Set<number>();
-    const courted = new Set(state.threat?.type === 'poach' ? poachTargets(state, BALANCE).map((e) => e.id) : []);
 
     for (const zone of state.zones) {
       if (zone.pos.floor !== floor) continue;
@@ -138,17 +137,15 @@ export class EmployeeRenderer {
       const selected = emp.id === selectedId;
       const hovered = hoveredTile !== null && posEquals(hoveredTile, zone.pos);
       const mood = emp.isCofounder ? null : moodLevel(moodOf(emp, state, BALANCE));
-      const approached = courted.has(emp.id);
-      const named = allLabels || selected || hovered || approached;
+      const named = allLabels || selected || hovered;
       // Cases trop petites pour les noms : le joueur garde au moins les smileys.
       v.pill.setVisible(named || (mood !== null && this.benchLayer !== null));
-      const depth = DEPTH.pill(d) + (selected || hovered || approached ? 100 : 0);
-      const name = PROFILE_LABEL[emp.profile] + (approached ? ' · approché !' : '') + (hovered ? this.hoverDetails(emp, zone.type) : '');
-      const label = named ? name : '';
+      const depth = DEPTH.pill(d) + (selected || hovered ? 100 : 0);
+      const label = named ? PROFILE_LABEL[emp.profile] + (hovered ? this.hoverDetails(emp, zone.type) : '') : '';
       const size = pillFontSize(w, zoom);
       // Un employé furieux s'agite : il peut partir d'une seconde à l'autre.
       const shake = mood === 1 && !state.paused ? (Math.sin(this.clockMs / 55) * size * 0.1) / zoom : 0;
-      v.pill.sync(label, x + shake, y - w * 0.245, size, zoom, ZONE_DOT[zone.type], mood, selected || approached, depth);
+      v.pill.sync(label, x + shake, y - w * 0.245, size, zoom, ZONE_DOT[zone.type], mood, selected, depth);
     }
 
     for (const [id, v] of this.seated) {

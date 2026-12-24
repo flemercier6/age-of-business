@@ -1,8 +1,7 @@
 import type { Balance } from '../config/balance';
 import type { GameState } from '../core/gamestate';
 import type { Race } from '../core/race';
-import { ILLEGAL } from '../core/rivalry';
-import { poachTargets, shieldOf } from '../core/selectors';
+import { poachTargets, staffed } from '../core/selectors';
 import type { AttackType } from '../core/types';
 import { money, percent, plural } from './format';
 
@@ -15,56 +14,72 @@ export const ATTACK_LABEL: Record<AttackType, string> = {
   hack: 'Piratage',
 };
 
-/** Ce que fait la riposte, sur le bouton. */
-export const COUNTER_LABEL: Record<AttackType, string> = {
-  poach: 'Contre-offre',
-  brandBid: 'Surenchérir',
-  lawsuit: 'Transiger',
-  smear: 'Démentir',
-  fakeDemos: 'Filtrer',
-  hack: 'Colmater',
+/** Mesure à acheter contre chaque coup bas. */
+export const MEASURE_LABEL: Record<AttackType, string> = {
+  poach: 'BSPCE pour tous',
+  brandBid: 'Dépôt de marque',
+  lawsuit: 'Dépôt de brevets',
+  smear: 'Veille des avis',
+  fakeDemos: 'Filtre des leads',
+  hack: 'Audit de sécurité',
 };
 
-/** Ce que le coup bas annoncé ferait s'il tombait maintenant, et ce qui en protège d'avance. */
-export function attackForecast(type: AttackType, s: GameState, b: Balance): string {
+/** Ce que risque le joueur sans aucune protection. */
+export function attackRisk(type: AttackType, b: Balance): string {
   const cfg = b.rivalry.attacks;
-  const strength = 1 - shieldOf(s, type, b);
   switch (type) {
-    case 'poach': {
-      const count = poachTargets(s, b).length;
-      return count > 0
-        ? `Il fait une offre à ${plural(count, 'recrue')}. Une équipe heureuse ne l’écoute pas.`
-        : 'Votre équipe est heureuse : personne ne l’écoute.';
-    }
+    case 'poach':
+      return `Jusqu’à ${percent(cfg.poach.teamShare)} de l’équipe part chez lui`;
     case 'brandBid':
-      return `Il achète votre nom sur Google : ${percent(cfg.brandBid.clientsDiverted * strength)} de vos nouveaux clients iraient chez lui pendant ${cfg.brandBid.durationSec} s. La BRAND vous protège.`;
+      return `${percent(cfg.brandBid.clientsDiverted)} des nouveaux clients détournés, ${cfg.brandBid.durationSec} s`;
     case 'lawsuit':
-      return `Vos avocats prendraient ${percent(cfg.lawsuit.revenueShare * strength)} de vos revenus pendant ${cfg.lawsuit.durationSec} s. Chaque amélioration du MVP vous protège.`;
+      return `${percent(cfg.lawsuit.revenueShare)} des revenus en avocats, ${cfg.lawsuit.durationSec} s`;
     case 'smear':
-      return `Vous perdriez ${Math.round(s.resources.brand * cfg.smear.brandLost * strength)} de BRAND, bloquée pendant ${cfg.smear.durationSec} s. Chaque Marketing occupé vous protège.`;
+      return `${percent(cfg.smear.brandLost)} de la BRAND perdue, bloquée ${cfg.smear.durationSec} s`;
     case 'fakeDemos':
-      return `De faux prospects feraient perdre ${percent(cfg.fakeDemos.salesLost * strength)} de leur temps à vos Sales pendant ${cfg.fakeDemos.durationSec} s. Les Head of ne s’y laissent pas prendre.`;
+      return `Sales ${percent(cfg.fakeDemos.salesLost)} plus lents, ${cfg.fakeDemos.durationSec} s`;
     case 'hack':
-      return `Il volerait ${plural(Math.round(s.clients.length * cfg.hack.clientsStolen * strength), 'client')}. Chaque Engineering occupé vous protège.`;
+      return `${percent(cfg.hack.clientsStolen)} des clients volés`;
   }
 }
 
-/** Bilan d'un coup bas qui vient de tomber, ou d'être contré. */
-export function attackOutcome({ type, countered, impact }: NonNullable<Race['lastAttack']>): string {
-  if (countered) return ILLEGAL.includes(type) ? `contré, preuves à l’appui : il paie ${money(impact)} d’amende.` : 'contré.';
-  if (impact === 0) return 'sans effet : vous étiez protégé.';
+/** Comment s'en protéger, et où en est le joueur. */
+export function protectionAdvice(type: AttackType, s: GameState, b: Balance): string {
+  const cfg = b.rivalry.attacks;
+  switch (type) {
+    case 'poach': {
+      const tempted = poachTargets(s, b).length;
+      return `Gardez le moral haut${tempted > 0 ? ` : ${plural(tempted, 'recrue')} écoute${tempted > 1 ? 'raient' : 'rait'} son offre` : ''}`;
+    }
+    case 'brandBid':
+      return `Montez la BRAND : ${Math.floor(s.resources.brand)} sur ${b.brand.max}`;
+    case 'lawsuit':
+      return `Améliorez le MVP : ${s.flags.mvpUpgradeLevel} sur ${b.product.upgrades.length}`;
+    case 'smear':
+      return `+${percent(cfg.smear.shieldPerMarketer)} par Marketing occupé : ${staffed(s, 'marketing')}`;
+    case 'fakeDemos':
+      return `En Sales : Manager ${percent(cfg.fakeDemos.wariness.manager)}, Head of ${percent(cfg.fakeDemos.wariness.headOf)}`;
+    case 'hack':
+      return `+${percent(cfg.hack.shieldPerEngineer)} par Engineering occupé : ${staffed(s, 'engineering')}`;
+  }
+}
+
+/** Bilan d'un coup bas qui vient de tomber. */
+export function attackOutcome({ type, impact, fine }: NonNullable<Race['lastAttack']>): string {
+  if (fine > 0) return `déjoué, preuves à l’appui : il paie ${money(fine)} d’amende.`;
+  if (impact === 0) return 'déjoué : vous étiez protégé.';
   switch (type) {
     case 'poach':
       return `${plural(impact, 'recrue')} ${impact > 1 ? 'partent' : 'part'} chez lui.`;
     case 'brandBid':
-      return `${impact}\u00a0% de vos nouveaux clients vont chez lui.`;
+      return `il achète votre nom sur Google, ${impact}\u00a0% de vos nouveaux clients vont chez lui.`;
     case 'lawsuit':
       return `vos avocats prennent ${impact}\u00a0% de vos revenus.`;
     case 'smear':
       return `−${impact} de BRAND, et vos campagnes ne prennent plus.`;
     case 'fakeDemos':
-      return `vos Sales perdent ${impact}\u00a0% de leur temps.`;
+      return `de faux prospects font perdre ${impact}\u00a0% de leur temps à vos Sales.`;
     case 'hack':
-      return `${plural(impact, 'client')} ${impact > 1 ? 'partent' : 'part'} chez lui.`;
+      return `il vole votre fichier, ${plural(impact, 'client')} ${impact > 1 ? 'partent' : 'part'} chez lui.`;
   }
 }

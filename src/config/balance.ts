@@ -258,38 +258,44 @@ export const BALANCE = {
   },
 
   /**
-   * Coups bas du concurrent contre le joueur. Chacun est annoncé `noticeSec` avant. On s'en
-   * protège d'avance en investissant dans le domaine visé, ou sur le moment en payant la
-   * riposte (`counter`) : `cashSec` secondes de ses revenus, ou `techPerClient` TECH.
+   * Coups bas du concurrent contre le joueur. Ils tombent sans prévenir : on ne s'en protège
+   * que d'avance, en investissant dans le domaine visé et en achetant la mesure prévue
+   * contre chacun (`measures`). Les deux s'ajoutent, jusqu'à 100 %.
    */
   rivalry: {
-    noticeSec: 25,
     /** Ce qu'un coup bas coûte à son auteur : des secondes de ses propres revenus. */
     price: { revenueSec: 10, minCash: 300 },
-    /** Coup illégal contré : part de son CASH que son auteur paie en amende. */
+    /** Coup illégal déjoué (protection à 100 %) : part de son CASH que son auteur paie en amende. */
     fineShare: 0.1,
-    /** Prix plancher d'une riposte. */
-    counter: { minCash: 200, minTech: 15 },
+    /** Mesures achetées une fois pour toutes, et la part du coup que chacune arrête. */
+    measureShield: 0.7,
+    measures: {
+      poach: { cash: 1800, tech: 0 },
+      brandBid: { cash: 1000, tech: 0 },
+      lawsuit: { cash: 0, tech: 100 },
+      smear: { cash: 1400, tech: 0 },
+      fakeDemos: { cash: 0, tech: 70 },
+      hack: { cash: 0, tech: 140 },
+    },
     attacks: {
       /** Débauchage : part de l'équipe approchée, parmi les recrues sous cette humeur. Elles
-       *  partent chez le concurrent. Riposte : leur prix d'embauche. */
+       *  partent chez le concurrent. */
       poach: { belowMood: 3.5, teamShare: 0.15 },
       /** Enchères sur notre nom (Google Ads) : part des nouveaux clients détournés. Il faudrait
        *  `brandShield` de BRAND pour ne plus rien perdre. */
-      brandBid: { durationSec: 90, clientsDiverted: 0.5, brandShield: 80, counter: { cashSec: 10, techPerClient: 0 } },
+      brandBid: { durationSec: 90, clientsDiverted: 0.5, brandShield: 80 },
       /** Procès en contrefaçon : part des revenus mangée par les avocats. */
-      lawsuit: { durationSec: 90, revenueShare: 0.4, shieldPerUpgrade: 0.25, counter: { cashSec: 10, techPerClient: 0 } },
+      lawsuit: { durationSec: 90, revenueShare: 0.4, shieldPerUpgrade: 0.25 },
       /** Faux avis : part de la BRAND perdue, puis plus aucun gain pendant ce temps. */
-      smear: { durationSec: 60, brandLost: 0.6, shieldPerMarketer: 0.15, counter: { cashSec: 8, techPerClient: 0 } },
+      smear: { durationSec: 60, brandLost: 0.6, shieldPerMarketer: 0.15 },
       /** Fausses demandes de démo : ralentit les Sales, sauf les profils assez méfiants (1 = jamais dupe). */
       fakeDemos: {
         durationSec: 75,
         salesLost: 0.5,
         wariness: { stagiaire: 0, manager: 0.3, headOf: 1, cofounder: 1 },
-        counter: { cashSec: 0, techPerClient: 0.5 },
       },
       /** Piratage du fichier clients : part des clients qui passent chez le concurrent. */
-      hack: { clientsStolen: 0.2, shieldPerEngineer: 0.15, counter: { cashSec: 0, techPerClient: 1 } },
+      hack: { clientsStolen: 0.2, shieldPerEngineer: 0.15 },
     },
   },
 

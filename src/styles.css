@@ -46,11 +46,11 @@ html, body {
   -webkit-user-select: none;
 }
 
-/* ---- Overlay modal (centred over stage) ---- */
+/* ---- Overlay modal (centré entre les deux barres, qui passent au-dessus) ---- */
 #overlay {
   display: none;
   position: absolute;
-  inset: 0;
+  inset: 62px 0 70px;
   pointer-events: none;
   align-items: center;
   justify-content: center;
@@ -104,31 +104,18 @@ html, body {
 }
 #hud-incident strong { color: var(--warn); }
 
-/* Coup bas du concurrent : l'annonce, avec sa riposte à portée de clic. */
-#hud-attack { display: none; }
-#hud-attack.active {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* Coup bas du concurrent : rouge s'il a porté, vert s'il a été déjoué. */
+#hud-attack:empty { display: none; }
+#hud-attack {
   padding: 6px 10px;
   font-size: 12px;
   line-height: 1.45;
   background: rgba(74, 27, 42, 0.94);
   border-bottom: 1px solid var(--bad);
 }
-#hud-attack p { margin: 0; }
 #hud-attack strong { color: var(--bad); }
 #hud-attack.won { background: rgba(28, 62, 42, 0.94); border-color: var(--good); }
 #hud-attack.won strong { color: var(--good); }
-#btn-counter {
-  flex: none;
-  pointer-events: auto;
-  padding: 7px 12px;
-  background: var(--bad);
-  color: var(--bg);
-  font-weight: 700;
-}
-#btn-counter:disabled { opacity: 0.45; }
 
 .stat {
   display: flex;
@@ -211,6 +198,17 @@ button .cost { color: var(--muted); float: right; }
 .amenities button { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; font-size: 12px; text-align: left; }
 .amenities small { color: var(--muted); font-size: 11px; }
 
+/* Protections : une fiche par coup bas possible, sa jauge, et la mesure à acheter. */
+.modal.wide { width: min(640px, calc(100% - 16px)); }
+.protections { margin: 0 0 14px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 22px; }
+.protections li { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr auto; gap: 5px 10px; font-size: 13px; }
+.protections .gauge { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.protections .gauge div { height: 100%; background: var(--good); }
+.protections p { grid-column: 1 / -1; margin: 0; font-size: 11px; line-height: 1.45; }
+.protections em { color: var(--text); font-style: normal; }
+.protections button { grid-column: 1 / -1; padding: 6px 9px; font-size: 12px; text-align: left; }
+.protections button.owned { border-color: var(--good); opacity: 1; }
+.protections button.owned .cost { color: var(--good); }
 .start-menu button { display: flex; flex-direction: column; gap: 2px; }
 .start-menu small { color: var(--muted); font-size: 11px; }
 button.picked { border-color: var(--accent); }
@@ -300,13 +298,13 @@ button.picked { border-color: var(--accent); }
 
   #hud-top { padding: 5px 6px; gap: 2px; }
   #label-ai .who { display: none; }
-  #hud-attack.active { flex-direction: column; align-items: stretch; gap: 6px; font-size: 11px; }
-  /* Quatre boutons sur une ligne, prix en dessous ; l'aide clavier ne sert pas au doigt. */
-  #controls { padding: 8px; gap: 6px; flex-wrap: nowrap; align-items: stretch; }
-  #controls button { flex: 1 1 0; min-width: 0; font-size: 11px; padding: 6px 4px; text-align: center; }
+  /* Cinq boutons sur une ligne, prix en dessous ; l'aide clavier ne sert pas au doigt. */
+  #controls { padding: 8px 6px; gap: 4px; flex-wrap: nowrap; align-items: stretch; }
+  #controls button { flex: 1 1 0; min-width: 0; font-size: min(10.5px, 2.65vw); padding: 6px 2px; text-align: center; }
   #controls .cost { display: block; float: none; }
   #controls .hint { display: none; }
 
+  #overlay { inset: 80px 0 62px; }
   .modal { padding: 12px 14px; }
   .modal h2 { font-size: 15px; }
   button { font-size: 12px; padding: 7px 10px; }

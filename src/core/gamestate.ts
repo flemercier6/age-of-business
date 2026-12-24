@@ -21,12 +21,6 @@ export type LastingAttack = Extract<AttackType, 'brandBid' | 'lawsuit' | 'smear'
 /** Tout ce dont l'effet dure un moment : imprévus et coups bas. */
 export type LastingEffect = Extract<IncidentType, 'outage' | 'priceWar' | 'boom'> | LastingAttack;
 
-/** Coup bas annoncé par un concurrent : il tombe à zéro, sauf s'il est contré avant. */
-export interface Threat {
-  type: AttackType;
-  inSec: number;
-  countered: boolean;
-}
 
 /** Trace d'un départ, pour prévenir le joueur. */
 export interface Departure {
@@ -61,7 +55,8 @@ export interface GameState {
   payrollTimerSec: number;
   /** Secondes restantes de chaque effet en cours (0 = aucun). */
   effects: Record<LastingEffect, number>;
-  threat: Threat | null;
+  /** Mesures achetées contre les coups bas. */
+  measures: AttackType[];
   /** Clients qui viennent d'être détournés vers le concurrent, en attente de transfert. */
   divertedClients: Client[];
   /** Temps de survie écoulé (secondes). */
@@ -99,7 +94,7 @@ export function createInitialState(balance: Balance): GameState {
     billingTimerSec: 0,
     payrollTimerSec: 0,
     effects: { outage: 0, priceWar: 0, boom: 0, brandBid: 0, lawsuit: 0, smear: 0, fakeDemos: 0 },
-    threat: null,
+    measures: [],
     divertedClients: [],
     elapsedSec: 0,
     paused: false,

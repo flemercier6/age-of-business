@@ -1,18 +1,26 @@
 import type { Balance } from '../config/balance';
 import type { Client } from './client';
 import type { GameState } from './gamestate';
-import { poachTargets, population, revenuePerSec, shieldOf } from './selectors';
+import { measureShield, poachTargets, population, revenuePerSec, shieldOf } from './selectors';
 import { hire, leave } from './simulation';
 import type { AttackType } from './types';
 
 /**
- * Coups bas entre concurrents, tous tirés de vraies affaires de start-ups. Chacun est
- * annoncé, vise un domaine précis, et se pare de deux façons : d'avance, en ayant
- * investi dans ce domaine (shieldOf), ou sur le moment, en payant la riposte.
+ * Coups bas entre concurrents, inspirés de vraies affaires de start-ups. Comme dans la
+ * vraie vie, ils tombent sans prévenir et ne se rattrapent pas : on ne s'en protège que
+ * d'avance, par ses investissements et par des mesures achetées pour ça (shieldOf).
  */
 
-/** Interdits par la loi : contrés, ils laissent des preuves et coûtent une amende à leur auteur. */
+/** Interdits par la loi : déjoués, ils laissent des preuves et coûtent une amende à leur auteur. */
 export const ILLEGAL: readonly AttackType[] = ['smear', 'fakeDemos', 'hack'];
+
+/** Ce qu'un coup bas a donné. */
+export interface AttackOutcome {
+  /** Ampleur : recrues, clients, points de BRAND ou % ; 0 s'il a été déjoué. */
+  impact: number;
+  /** Amende payée par son auteur, en $. */
+  fine: number;
+}
 
 /** Ce qu'un coup bas coûte à son auteur. */
 export function attackPrice(attacker: GameState, b: Balance): number {
@@ -20,51 +28,20 @@ export function attackPrice(attacker: GameState, b: Balance): number {
   return Math.max(minCash, revenueSec * revenuePerSec(attacker, b));
 }
 
-/** L'auteur paie, la cible est prévenue. */
-export function launchAttack(attacker: GameState, target: GameState, type: AttackType, b: Balance): void {
+/** Porte un coup bas : l'auteur le paie, la cible encaisse ce que sa protection laisse passer. */
+export function attack(attacker: GameState, target: GameState, type: AttackType, b: Balance): AttackOutcome {
   attacker.resources.cash -= attackPrice(attacker, b);
-  target.threat = { type, inSec: b.rivalry.noticeSec, countered: false };
-}
-
-/** Prix de la riposte : l'embauche des recrues à retenir, sinon une part des revenus ou de la TECH. */
-export function counterCost(s: GameState, type: AttackType, b: Balance): { cash: number; tech: number } {
-  if (type === 'poach') {
-    return { cash: poachTargets(s, b).reduce((sum, { profile }) => sum + b.profiles[profile].cashCost, 0), tech: 0 };
-  }
-  const { cashSec, techPerClient } = b.rivalry.attacks[type].counter;
-  const { minCash, minTech } = b.rivalry.counter;
-  return {
-    cash: cashSec > 0 ? Math.round(Math.max(minCash, cashSec * revenuePerSec(s, b))) : 0,
-    tech: techPerClient > 0 ? Math.round(Math.max(minTech, techPerClient * s.clients.length)) : 0,
-  };
-}
-
-/** Ce qui empêche de contrer le coup bas annoncé, ou null si c'est possible. */
-export function counterBlocker(s: GameState, b: Balance): string | null {
-  if (!s.threat || s.threat.countered) return 'Aucun coup bas à contrer';
-  if (shieldOf(s, s.threat.type, b) >= 1) return 'Vous êtes déjà protégé';
-  const { cash, tech } = counterCost(s, s.threat.type, b);
-  if (s.resources.cash <= cash) return 'CASH insuffisant';
-  return s.resources.tech < tech ? 'TECH insuffisante' : null;
-}
-
-/**
- * Le coup bas annoncé tombe, ou retombe sur son auteur s'il a été contré. Renvoie son
- * ampleur : recrues, clients, points de BRAND ou %, et l'amende en $ s'il est contré.
- */
-export function resolveAttack(attacker: GameState, target: GameState, b: Balance): number {
-  const { threat } = target;
-  if (!threat) return 0;
-  target.threat = null;
-  const { type } = threat;
-  if (threat.countered) return ILLEGAL.includes(type) ? payFine(attacker, b) : 0;
-
-  const cfg = b.rivalry.attacks;
   const strength = 1 - shieldOf(target, type, b);
-  if (strength <= 0) return 0;
+  const impact = strength > 0 ? strike(attacker, target, type, strength, b) : 0;
+  return { impact, fine: strength <= 0 && ILLEGAL.includes(type) ? payFine(attacker, b) : 0 };
+}
+
+function strike(attacker: GameState, target: GameState, type: AttackType, strength: number, b: Balance): number {
+  const cfg = b.rivalry.attacks;
   switch (type) {
     case 'poach': {
-      const targets = poachTargets(target, b);
+      const loyalty = measureShield(target, 'poach', b); // des parts dans l'entreprise retiennent
+      const targets = poachTargets(target, b).filter(() => Math.random() >= loyalty);
       for (const e of targets) {
         leave(target, e);
         if (population(attacker) < attacker.office.space) hire(attacker, e.profile, b);

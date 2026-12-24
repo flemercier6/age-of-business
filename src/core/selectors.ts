@@ -281,7 +281,7 @@ export function expandBlocker(s: GameState, b: Balance): string | null {
 /** Recrue que le concurrent peut débaucher : le profil n'est jamais « cofondateur ». */
 type Recruit = Employee & { profile: EmployeeProfile };
 
-/** Recrues approchées par un débauchage : les plus productives parmi celles qui ont le moral bas. */
+/** Recrues qui écouteraient une offre du concurrent : les plus productives parmi celles qui ont le moral bas. */
 export function poachTargets(s: GameState, b: Balance): Recruit[] {
   const { belowMood, teamShare } = b.rivalry.attacks.poach;
   const team = recruits(s) as Recruit[];
@@ -293,25 +293,46 @@ export function poachTargets(s: GameState, b: Balance): Recruit[] {
     .map(({ e }) => e);
 }
 
-/** Protection contre un coup bas, de 0 (aucune) à 1 (il échoue) : ce qu'on a investi dans le domaine visé. */
+/** Part d'un coup bas arrêtée par la mesure achetée contre lui. */
+export function measureShield(s: GameState, type: AttackType, b: Balance): number {
+  return s.measures.includes(type) ? b.rivalry.measureShield : 0;
+}
+
+/** Ce qui empêche d'acheter la mesure contre un coup bas, ou null si c'est possible. */
+export function measureBlocker(s: GameState, type: AttackType, b: Balance): string | null {
+  if (s.measures.includes(type)) return 'Déjà en place';
+  const { cash, tech } = b.rivalry.measures[type];
+  if (s.resources.cash < cash) return 'CASH insuffisant';
+  return s.resources.tech < tech ? 'TECH insuffisante' : null;
+}
+
+/** Protection contre un coup bas, de 0 (aucune) à 1 (il échoue) : la mesure achetée, et ce
+ *  qu'on a investi dans le domaine visé. Au pourcent près, comme à l'écran. */
 export function shieldOf(s: GameState, type: AttackType, b: Balance): number {
+  const shield = investedShield(s, type, b) + measureShield(s, type, b);
+  return Math.min(1, Math.round(shield * 100) / 100);
+}
+
+function investedShield(s: GameState, type: AttackType, b: Balance): number {
   const cfg = b.rivalry.attacks;
   switch (type) {
-    case 'poach':
-      return poachTargets(s, b).length === 0 ? 1 : 0;
+    case 'poach': {
+      const most = Math.ceil(recruits(s).length * cfg.poach.teamShare);
+      return most === 0 ? 1 : 1 - poachTargets(s, b).length / most;
+    }
     case 'brandBid':
-      return Math.min(1, s.resources.brand / cfg.brandBid.brandShield);
+      return s.resources.brand / cfg.brandBid.brandShield;
     case 'lawsuit':
-      return Math.min(1, s.flags.mvpUpgradeLevel * cfg.lawsuit.shieldPerUpgrade);
+      return s.flags.mvpUpgradeLevel * cfg.lawsuit.shieldPerUpgrade;
     case 'smear':
-      return Math.min(1, staffed(s, 'marketing') * cfg.smear.shieldPerMarketer);
+      return staffed(s, 'marketing') * cfg.smear.shieldPerMarketer;
     case 'fakeDemos': {
       const sellers = s.employees.filter((e) => s.zones.some((z) => z.type === 'sales' && z.assignedEmployeeId === e.id));
       const wariness = sellers.reduce((sum, e) => sum + cfg.fakeDemos.wariness[e.profile], 0);
       return sellers.length === 0 ? 0 : wariness / sellers.length;
     }
     case 'hack':
-      return Math.min(1, staffed(s, 'engineering') * cfg.hack.shieldPerEngineer);
+      return staffed(s, 'engineering') * cfg.hack.shieldPerEngineer;
   }
 }
 

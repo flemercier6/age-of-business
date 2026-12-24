@@ -2,13 +2,13 @@ import type { Balance } from '../config/balance';
 import { createAmenity } from './amenity';
 import type { GameState } from './gamestate';
 import { addFloor, createOffice, poleAt, poleCells } from './office';
-import { counterBlocker, counterCost } from './rivalry';
 import {
   amenityBlocker,
   amenityPole,
   expandBlocker,
   findSpot,
   isOccupied,
+  measureBlocker,
   moodLevel,
   moodOf,
   nextFloor,
@@ -18,7 +18,7 @@ import {
   zoneAt,
 } from './selectors';
 import { hire } from './simulation';
-import type { AmenityType, EmployeeProfile, GridPos, Rotation } from './types';
+import type { AmenityType, AttackType, EmployeeProfile, GridPos, Rotation } from './types';
 import { createZone } from './zone';
 
 /**
@@ -38,7 +38,7 @@ export type Command =
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
   | { kind: 'upgradeMvp' }
   | { kind: 'expand' }
-  | { kind: 'counter' };
+  | { kind: 'protect'; against: AttackType };
 
 export interface CommandResult {
   ok: boolean;
@@ -75,8 +75,8 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return upgradeMvp(s, b);
     case 'expand':
       return expand(s, b);
-    case 'counter':
-      return counter(s, b);
+    case 'protect':
+      return protect(s, cmd.against, b);
   }
 }
 
@@ -227,14 +227,14 @@ function expand(s: GameState, b: Balance): CommandResult {
   return ok();
 }
 
-/** Riposte au coup bas annoncé : il n'aura aucun effet. */
-function counter(s: GameState, b: Balance): CommandResult {
-  const blocker = counterBlocker(s, b);
-  if (blocker || !s.threat) return fail(blocker ?? 'Aucun coup bas à contrer');
-  const { cash, tech } = counterCost(s, s.threat.type, b);
+/** Achète la mesure prévue contre un coup bas, une fois pour toutes. */
+function protect(s: GameState, against: AttackType, b: Balance): CommandResult {
+  const blocker = measureBlocker(s, against, b);
+  if (blocker) return fail(blocker);
+  const { cash, tech } = b.rivalry.measures[against];
   s.resources.cash -= cash;
   s.resources.tech -= tech;
-  s.threat.countered = true;
+  s.measures.push(against);
   return ok();
 }
 

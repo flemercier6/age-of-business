@@ -4,8 +4,8 @@ import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
 import type { Departure, GameState } from '../core/gamestate';
 import { poleAt, poleCells } from '../core/office';
+import { playbook } from '../core/aiPlayer';
 import type { Race } from '../core/race';
-import { counterBlocker, counterCost } from '../core/rivalry';
 import {
   amenityBlocker,
   amenityPole,
@@ -20,6 +20,7 @@ import {
   isBrandDecaying,
   isOccupied,
   marketingSalesBonus,
+  measureBlocker,
   moodLevel,
   moodOf,
   netCashPerSec,
@@ -36,17 +37,18 @@ import {
   usedSpace,
 } from '../core/selectors';
 import { loadLevel, saveLevel } from '../save';
-import type { AmenityType, EmployeeProfile, GridPos, ZoneType } from '../core/types';
+import type { AmenityType, AttackType, EmployeeProfile, GridPos, ZoneType } from '../core/types';
 import type { Zone } from '../core/zone';
 import { AMENITY_LABEL, amenityEffect } from './amenityText';
-import { ATTACK_LABEL, attackForecast, attackOutcome, COUNTER_LABEL } from './attackText';
-import { formatStay, money, plural } from './format';
+import { ATTACK_LABEL, attackOutcome, attackRisk, MEASURE_LABEL, protectionAdvice } from './attackText';
+import { formatStay, money, percent, plural } from './format';
 import { INCIDENT_LABEL, incidentForecast, incidentOutcome } from './incidentText';
 import { LEVEL_LABEL, LEVEL_STYLE, LEVELS } from './levelText';
 import { smileyHtml } from './smiley';
 
-/** Durée d'affichage du bilan d'un imprévu ou d'un coup bas (secondes de jeu). */
+/** Durée d'affichage du bilan d'un imprévu, et d'un coup bas que rien n'annonçait (secondes de jeu). */
 const OUTCOME_SEC = 10;
+const ATTACK_SEC = 15;
 
 /**
  * HUD en overlay HTML/DOM (au-dessus du canvas Phaser).
@@ -57,11 +59,10 @@ export class Hud {
   private statusEl: HTMLElement;
   private incidentEl: HTMLElement;
   private shownIncident = '';
-  /** Bandeau du coup bas en préparation, avec sa riposte. */
   private attackEl: HTMLElement;
-  private attackText: HTMLElement;
-  private btnCounter: HTMLButtonElement;
   private shownAttack = '';
+  /** Coups bas dont le concurrent de cette partie est capable. */
+  private rivalAttacks: readonly AttackType[] = [];
   /** Ascenseur : un bouton par étage, au bord du plateau du joueur. */
   private floorsEl: HTMLElement;
   private shownFloors = '';
@@ -70,6 +71,7 @@ export class Hud {
   private btnMvp!: HTMLButtonElement;
   private btnExpand!: HTMLButtonElement;
   private btnTeam!: HTMLButtonElement;
+  private btnProtect!: HTMLButtonElement;
   private btnRotate!: HTMLButtonElement;
 
   private zoneMenuZoneId: number | null = null;
@@ -106,11 +108,7 @@ export class Hud {
     this.statusEl.insertAdjacentElement('afterend', this.incidentEl);
     this.attackEl = document.createElement('div');
     this.attackEl.id = 'hud-attack';
-    this.attackEl.innerHTML = '<p></p><button id="btn-counter"></button>';
     this.incidentEl.insertAdjacentElement('afterend', this.attackEl);
-    this.attackText = this.attackEl.querySelector('p')!;
-    this.btnCounter = this.attackEl.querySelector('button')!;
-    this.btnCounter.addEventListener('click', () => this.dispatch({ kind: 'counter' }));
 
     this.floorsEl = document.createElement('div');
     this.floorsEl.id = 'floors';
@@ -138,6 +136,7 @@ export class Hud {
       <button id="btn-mvp"></button>
       <button id="btn-expand"></button>
       <button id="btn-team"></button>
+      <button id="btn-protect"></button>
       <button id="btn-rotate">Pivoter</button>
       <span class="hint">ESPACE = pause · ↑ ↓ = changer d’étage · R = pivoter · clic case libre = aménager · clic bureau vide = recruter · clic employé puis clic droit = réassigner</span>
     `;
@@ -146,7 +145,11 @@ export class Hud {
     this.btnTeam = document.getElementById('btn-team') as HTMLButtonElement;
     this.btnTeam.title = 'Remonte l’humeur de toutes vos recrues : elles restent plus longtemps.';
 
+    this.btnProtect = document.getElementById('btn-protect') as HTMLButtonElement;
+    this.btnProtect.title = 'Où le concurrent peut vous atteindre, et comment vous protéger.';
+
     this.btnMvp.addEventListener('click', () => this.openMvpModal());
+    this.btnProtect.addEventListener('click', () => this.openProtections());
     this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
     this.btnExpand.addEventListener('click', () => this.dispatch({ kind: 'expand' }));
     this.btnTeam.addEventListener('click', () => this.dispatch({ kind: 'teamBuilding' }));
@@ -195,7 +198,7 @@ export class Hud {
             <strong>${LEVEL_LABEL[level]}</strong><small>${LEVEL_STYLE[level]}</small>
           </button>`).join('')}
         </div>
-        <p class="note">Il paie tout au même prix que vous, et chaque coup bas lui coûte du CASH. Vous avez ${this.balance.rivalry.noticeSec} s pour riposter.</p>
+        <p class="note">Il paie tout au même prix que vous, et chaque coup bas lui coûte du CASH. Mais il frappe sans prévenir : protégez-vous avant.</p>
       </div>
     `;
     const begin = (level: RivalLevel | null): void => {
@@ -514,6 +517,41 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
+  /** Ce que le concurrent peut faire au joueur, sa protection actuelle, et comment l'améliorer. */
+  openProtections(): void {
+    const s = this.lastState;
+    if (this.locked || !s) return;
+    const b = this.balance;
+    const rows = this.rivalAttacks.map((type) => {
+      const shield = shieldOf(s, type, b);
+      const { cash, tech } = b.rivalry.measures[type];
+      const owned = s.measures.includes(type);
+      const price = owned ? '✓' : tech > 0 ? `${tech} TECH` : money(cash);
+      return `<li>
+        <strong>${ATTACK_LABEL[type]}</strong><b>${percent(shield)}</b>
+        <div class="gauge"><div style="width:${shield * 100}%"></div></div>
+        <p>${attackRisk(type, b)}<br><em>${protectionAdvice(type, s, b)}</em></p>
+        <button data-against="${type}" ${s.paused || measureBlocker(s, type, b) ? 'disabled' : ''} class="${owned ? 'owned' : ''}">${MEASURE_LABEL[type]}<span class="cost">${price}</span></button>
+      </li>`;
+    });
+    this.overlayEl.innerHTML = `
+      <div class="modal wide">
+        <h2>Protection</h2>
+        <p>Il frappe sans prévenir : seul ce que vous avez fait avant vous protège. Chaque mesure s’achète une fois et arrête ${percent(b.rivalry.measureShield)} du coup.</p>
+        <ul class="protections">${rows.join('')}</ul>
+        <div class="options"><button id="protect-close">Fermer</button></div>
+      </div>
+    `;
+    document.getElementById('protect-close')?.addEventListener('click', () => this.closeOverlay());
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-against]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.dispatch({ kind: 'protect', against: btn.dataset.against as AttackType });
+        this.openProtections();
+      });
+    });
+    this.overlayEl.classList.add('active');
+  }
+
   closeOverlay(): void {
     this.zoneMenuZoneId = null;
     this.overlayEl.innerHTML = '';
@@ -524,6 +562,7 @@ export class Hud {
   sync(race: Race, floor: number, selectedEmployeeId: number | null): void {
     const { player: s, rival } = race;
     this.lastState = s;
+    this.rivalAttacks = playbook(race.level, this.balance).attacks;
     this.selectedZoneId = s.employees.find((e) => e.id === selectedEmployeeId)?.assignedZoneId ?? null;
     const b = this.balance;
     const net = netCashPerSec(s, b);
@@ -589,6 +628,11 @@ export class Hud {
     const delighted = team.every((e) => moodLevel(moodOf(e, s, b)) >= b.happiness.max);
     this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${money(party)}</span>` : ''}`;
     this.btnTeam.disabled = blocked || delighted || s.resources.cash < party;
+
+    const shields = this.rivalAttacks.map((type) => shieldOf(s, type, b));
+    const protection = shields.reduce((sum, shield) => sum + shield, 0) / shields.length;
+    this.btnProtect.innerHTML = `Protection <span class="cost">${percent(protection)}</span>`;
+    this.btnProtect.disabled = this.locked;
 
     if (s.flags.mvpLaunched) {
       this.btnMvp.innerHTML = 'MVP lancé ✓';
@@ -679,32 +723,17 @@ export class Hud {
     this.incidentEl.innerHTML = html;
   }
 
-  /** Bandeau du concurrent : le coup bas annoncé et sa riposte, puis son bilan et ce qu'il en reste. */
+  /** Bandeau du concurrent : le coup bas qui vient de tomber, puis ce qu'il en reste. */
   private syncAttack({ player: s, lastAttack }: Race): void {
-    const b = this.balance;
-    const { threat } = s;
-    let text = '';
-    if (threat) {
-      text = `<strong>${ATTACK_LABEL[threat.type]} dans ${Math.ceil(threat.inSec)} s</strong> ${attackForecast(threat.type, s, b)}`;
-    } else if (lastAttack && s.elapsedSec - lastAttack.atSec < OUTCOME_SEC) {
-      text = `<strong>${ATTACK_LABEL[lastAttack.type]} :</strong> ${attackOutcome(lastAttack)}`;
-    } else {
-      const lasting = (['brandBid', 'lawsuit', 'smear', 'fakeDemos'] as const).filter((type) => s.effects[type] > 0);
-      text = lasting.map((type) => `<strong>${ATTACK_LABEL[type]}</strong> encore ${Math.ceil(s.effects[type])} s`).join(' · ');
-    }
-    if (text !== this.shownAttack) {
-      this.shownAttack = text;
-      this.attackText.innerHTML = text;
-      this.attackEl.classList.toggle('active', text !== '');
-      this.attackEl.classList.toggle('won', !threat && lastAttack?.countered === true);
-    }
-    // Déjà protégé : rien à payer, le coup échouera tout seul.
-    this.btnCounter.hidden = !threat || shieldOf(s, threat.type, b) >= 1;
-    if (!threat || this.btnCounter.hidden) return;
-    const { cash, tech } = counterCost(s, threat.type, b);
-    const label = `${COUNTER_LABEL[threat.type]} · ${tech > 0 ? `${tech} TECH` : money(cash)}`;
-    if (this.btnCounter.textContent !== label) this.btnCounter.textContent = label;
-    this.btnCounter.disabled = s.paused || this.locked || counterBlocker(s, b) !== null;
+    const fresh = lastAttack && s.elapsedSec - lastAttack.atSec < ATTACK_SEC;
+    const lasting = (['brandBid', 'lawsuit', 'smear', 'fakeDemos'] as const).filter((type) => s.effects[type] > 0);
+    const html = fresh
+      ? `<strong>${ATTACK_LABEL[lastAttack.type]} :</strong> ${attackOutcome(lastAttack)}`
+      : lasting.map((type) => `<strong>${ATTACK_LABEL[type]}</strong> encore ${Math.ceil(s.effects[type])} s`).join(' · ');
+    if (html === this.shownAttack) return;
+    this.shownAttack = html;
+    this.attackEl.innerHTML = html;
+    this.attackEl.className = fresh && lastAttack.impact === 0 ? 'won' : '';
   }
 
   /** Humeur moyenne des recrues, avec son smiley. */
