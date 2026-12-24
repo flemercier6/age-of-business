@@ -257,6 +257,42 @@ export const BALANCE = {
     boom: { durationSec: 60, salesBonus: 0.5 },
   },
 
+  /**
+   * Coups bas du concurrent contre le joueur. Chacun est annoncé `noticeSec` avant. On s'en
+   * protège d'avance en investissant dans le domaine visé, ou sur le moment en payant la
+   * riposte (`counter`) : `cashSec` secondes de ses revenus, ou `techPerClient` TECH.
+   */
+  rivalry: {
+    noticeSec: 25,
+    /** Ce qu'un coup bas coûte à son auteur : des secondes de ses propres revenus. */
+    price: { revenueSec: 10, minCash: 300 },
+    /** Coup illégal contré : part de son CASH que son auteur paie en amende. */
+    fineShare: 0.1,
+    /** Prix plancher d'une riposte. */
+    counter: { minCash: 200, minTech: 15 },
+    attacks: {
+      /** Débauchage : part de l'équipe approchée, parmi les recrues sous cette humeur. Elles
+       *  partent chez le concurrent. Riposte : leur prix d'embauche. */
+      poach: { belowMood: 3.5, teamShare: 0.15 },
+      /** Enchères sur notre nom (Google Ads) : part des nouveaux clients détournés. Il faudrait
+       *  `brandShield` de BRAND pour ne plus rien perdre. */
+      brandBid: { durationSec: 90, clientsDiverted: 0.5, brandShield: 80, counter: { cashSec: 10, techPerClient: 0 } },
+      /** Procès en contrefaçon : part des revenus mangée par les avocats. */
+      lawsuit: { durationSec: 90, revenueShare: 0.4, shieldPerUpgrade: 0.25, counter: { cashSec: 10, techPerClient: 0 } },
+      /** Faux avis : part de la BRAND perdue, puis plus aucun gain pendant ce temps. */
+      smear: { durationSec: 60, brandLost: 0.6, shieldPerMarketer: 0.15, counter: { cashSec: 8, techPerClient: 0 } },
+      /** Fausses demandes de démo : ralentit les Sales, sauf les profils assez méfiants (1 = jamais dupe). */
+      fakeDemos: {
+        durationSec: 75,
+        salesLost: 0.5,
+        wariness: { stagiaire: 0, manager: 0.3, headOf: 1, cofounder: 1 },
+        counter: { cashSec: 0, techPerClient: 0.5 },
+      },
+      /** Piratage du fichier clients : part des clients qui passent chez le concurrent. */
+      hack: { clientsStolen: 0.2, shieldPerEngineer: 0.15, counter: { cashSec: 0, techPerClient: 1 } },
+    },
+  },
+
   /** Course contre le concurrent. */
   competition: {
     /** Premier à atteindre ce nombre de clients actifs simultanément gagne. */
@@ -265,8 +301,8 @@ export const BALANCE = {
     defaultLevel: 'normal',
     /**
      * Le concurrent, du plus facile au plus coriace. Comme dans Age of Empires II, il
-     * ne triche à AUCUN niveau : mêmes règles, même CASH de départ, mêmes prix. Un
-     * niveau ne change que sa façon de jouer :
+     * ne triche à AUCUN niveau : même CASH de départ, mêmes prix, mêmes limites, et ses
+     * coups bas (`rivalry`) lui coûtent du CASH. Un niveau ne change que sa façon de jouer :
      * - `decisionIntervalSec` : temps de réflexion entre deux actions ;
      * - `cashReserve`         : CASH qu'il garde de côté, donc investi trop tard ;
      * - `followsPlayer`       : ne s'agrandit que si le joueur est déjà plus grand que lui ;
@@ -277,7 +313,11 @@ export const BALANCE = {
      * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
      * - `teamBuildingBelow`   : humeur moyenne sous laquelle il offre un team building
      *                           (0 = il n'y pense jamais) ;
-     * - `amenities`           : aménagements installés à chaque étage, dans l'ordre.
+     * - `amenities`           : aménagements installés à chaque étage, dans l'ordre ;
+     * - `attacks`             : coups bas qu'il s'autorise, légaux d'abord, puis illégaux ;
+     * - `attackEverySec`      : temps entre deux coups bas, tiré dans cet intervalle ;
+     * - `aimsAtWeakness`      : vise ce que le joueur protège le moins, au lieu de choisir
+     *                           au hasard.
      */
     levels: {
       veryEasy: {
@@ -291,6 +331,9 @@ export const BALANCE = {
         upgrades: 2,
         teamBuildingBelow: 1.5,
         amenities: [],
+        attacks: ['brandBid'],
+        attackEverySec: [420, 540],
+        aimsAtWeakness: false,
       },
       easy: {
         decisionIntervalSec: 10,
@@ -303,10 +346,13 @@ export const BALANCE = {
         upgrades: 2,
         teamBuildingBelow: 2,
         amenities: [],
+        attacks: ['brandBid', 'poach'],
+        attackEverySec: [300, 420],
+        aimsAtWeakness: false,
       },
       normal: {
-        decisionIntervalSec: 5,
-        cashReserve: 2000,
+        decisionIntervalSec: 6,
+        cashReserve: 3000,
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
@@ -315,6 +361,9 @@ export const BALANCE = {
         upgrades: 3,
         teamBuildingBelow: 2.5,
         amenities: [],
+        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos'],
+        attackEverySec: [210, 330],
+        aimsAtWeakness: false,
       },
       hard: {
         decisionIntervalSec: 2,
@@ -327,6 +376,9 @@ export const BALANCE = {
         upgrades: 3,
         teamBuildingBelow: 3,
         amenities: ['phoneBox'],
+        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
+        attackEverySec: [150, 240],
+        aimsAtWeakness: false,
       },
       veryHard: {
         decisionIntervalSec: 1,
@@ -339,6 +391,9 @@ export const BALANCE = {
         upgrades: 3,
         teamBuildingBelow: 3,
         amenities: ['phoneBox'],
+        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
+        attackEverySec: [100, 160],
+        aimsAtWeakness: true,
       },
     },
     /** Une dépense continue (Marketing, serveur) n'est lancée que si le revenu la

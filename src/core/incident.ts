@@ -1,6 +1,6 @@
 import type { Balance } from '../config/balance';
 import type { GameState } from './gamestate';
-import { moodOf, priceCut, recruits } from './selectors';
+import { moodOf, priceCut, recruits, staffed } from './selectors';
 import { leave } from './simulation';
 import type { IncidentType } from './types';
 
@@ -13,8 +13,7 @@ export const INCIDENTS: IncidentType[] = ['outage', 'badBuzz', 'headhunter', 'au
 
 /** Durée d'une panne pour cette entreprise : chaque Engineering occupé la raccourcit. */
 export function outageSec(s: GameState, b: Balance): number {
-  const engineers = s.zones.filter((z) => z.type === 'engineering' && z.assignedEmployeeId !== null).length;
-  return b.incidents.outage.durationSec / (1 + engineers);
+  return b.incidents.outage.durationSec / (1 + staffed(s, 'engineering'));
 }
 
 /** Part des clients emportés par un bad buzz : la BRAND protège. */

@@ -45,6 +45,9 @@ export type OfficeLevel = 'garage' | 'office';
 /** Imprévus qui frappent les deux entreprises en même temps (voir incident.ts). */
 export type IncidentType = 'outage' | 'badBuzz' | 'headhunter' | 'audit' | 'priceWar' | 'boom';
 
+/** Coups bas d'un concurrent contre une entreprise (voir rivalry.ts). */
+export type AttackType = 'poach' | 'brandBid' | 'lawsuit' | 'smear' | 'fakeDemos' | 'hack';
+
 export function posEquals(a: GridPos, b: GridPos): boolean {
   return a.floor === b.floor && a.row === b.row && a.col === b.col;
 }

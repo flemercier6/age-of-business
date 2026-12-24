@@ -4,7 +4,7 @@ import type { Client } from './client';
 import { createEmployee, type Employee } from './employee';
 import { createOffice, type Office } from './office';
 import type { Resources } from './resources';
-import type { IncidentType, ZoneType } from './types';
+import type { AttackType, IncidentType, ZoneType } from './types';
 import type { Zone } from './zone';
 
 export interface Flags {
@@ -15,8 +15,18 @@ export interface Flags {
   mvpUpgradeLevel: number;
 }
 
-/** Imprévus dont l'effet dure un moment. */
-export type LastingIncident = Extract<IncidentType, 'outage' | 'priceWar' | 'boom'>;
+/** Coups bas dont l'effet dure un moment. */
+export type LastingAttack = Extract<AttackType, 'brandBid' | 'lawsuit' | 'smear' | 'fakeDemos'>;
+
+/** Tout ce dont l'effet dure un moment : imprévus et coups bas. */
+export type LastingEffect = Extract<IncidentType, 'outage' | 'priceWar' | 'boom'> | LastingAttack;
+
+/** Coup bas annoncé par un concurrent : il tombe à zéro, sauf s'il est contré avant. */
+export interface Threat {
+  type: AttackType;
+  inSec: number;
+  countered: boolean;
+}
 
 /** Trace d'un départ, pour prévenir le joueur. */
 export interface Departure {
@@ -49,8 +59,11 @@ export interface GameState {
   billingTimerSec: number;
   /** Temps écoulé depuis la dernière pulsation de paie (secondes). */
   payrollTimerSec: number;
-  /** Secondes restantes de chaque imprévu en cours (0 = aucun). */
-  effects: Record<LastingIncident, number>;
+  /** Secondes restantes de chaque effet en cours (0 = aucun). */
+  effects: Record<LastingEffect, number>;
+  threat: Threat | null;
+  /** Clients qui viennent d'être détournés vers le concurrent, en attente de transfert. */
+  divertedClients: Client[];
   /** Temps de survie écoulé (secondes). */
   elapsedSec: number;
   /** Pause d'observation : la simulation s'arrête, aucun ordre accepté. */
@@ -85,7 +98,9 @@ export function createInitialState(balance: Balance): GameState {
     clientAccrual: 0,
     billingTimerSec: 0,
     payrollTimerSec: 0,
-    effects: { outage: 0, priceWar: 0, boom: 0 },
+    effects: { outage: 0, priceWar: 0, boom: 0, brandBid: 0, lawsuit: 0, smear: 0, fakeDemos: 0 },
+    threat: null,
+    divertedClients: [],
     elapsedSec: 0,
     paused: false,
     gameOver: false,

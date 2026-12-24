@@ -8,3 +8,6 @@ export const plural = (n: number, word: string): string => `${n} ${word}${n > 1 
 
 /** Montant arrondi, milliers séparés : « 25 000 $ ». */
 export const money = (amount: number): string => `${Math.round(amount).toLocaleString('fr-FR')} $`;
+
+/** Part en pourcentage : 0.25 → « 25 % ». */
+export const percent = (share: number): string => `${Math.round(share * 100)}\u00a0%`;

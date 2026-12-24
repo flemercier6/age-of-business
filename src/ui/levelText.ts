@@ -12,9 +12,9 @@ export const LEVEL_LABEL: Record<RivalLevel, string> = {
 };
 
 export const LEVEL_STYLE: Record<RivalLevel, string> = {
-  veryEasy: 'Il hésite, laisse dormir son CASH et n’achète un étage qu’après vous.',
-  easy: 'Il joue lentement et n’achète un étage qu’après vous.',
-  normal: 'Il suit son propre plan, sans vous attendre.',
-  hard: 'Il enchaîne vite, mise sur le Marketing et soigne son équipe.',
-  veryHard: 'Il investit sans temps mort, empile le Marketing et recrute des Head of.',
+  veryEasy: 'Il hésite, laisse dormir son CASH et n’achète un étage qu’après vous. Rares coups bas.',
+  easy: 'Il joue lentement, n’achète un étage qu’après vous et débauche vos équipes.',
+  normal: 'Il suit son propre plan. Procès, fausses démos : il commence à vous gêner.',
+  hard: 'Il enchaîne vite et mise sur le Marketing. Tous les coups sont permis, piratage compris.',
+  veryHard: 'Il investit sans temps mort et frappe souvent, là où vous êtes le plus faible.',
 };

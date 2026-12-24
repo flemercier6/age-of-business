@@ -3,7 +3,7 @@ import type { GameState } from '../core/gamestate';
 import { badBuzzLoss, outageSec, unhappyRecruits } from '../core/incident';
 import type { Race } from '../core/race';
 import type { IncidentType } from '../core/types';
-import { money, plural } from './format';
+import { money, percent, plural } from './format';
 
 export const INCIDENT_LABEL: Record<IncidentType, string> = {
   outage: 'Panne informatique',
@@ -13,8 +13,6 @@ export const INCIDENT_LABEL: Record<IncidentType, string> = {
   priceWar: 'Guerre des prix',
   boom: 'Engouement du marché',
 };
-
-const percent = (share: number): string => `${Math.round(share * 100)}\u00a0%`;
 
 /** Ce que l'imprévu annoncé ferait au joueur s'il tombait maintenant, et comment s'en protéger. */
 export function incidentForecast(type: IncidentType, s: GameState, b: Balance): string {

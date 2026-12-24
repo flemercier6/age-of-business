@@ -3,6 +3,7 @@ import { applyCommand, type Command } from './commands';
 import type { GameState } from './gamestate';
 import { outageSec } from './incident';
 import { poleCells } from './office';
+import { attackPrice } from './rivalry';
 import {
   amenityBlocker,
   averageMood,
@@ -13,10 +14,11 @@ import {
   nextFloor,
   population,
   runningCostPerSec,
+  shieldOf,
   teamBuildingCost,
   unassignedEmployees,
 } from './selectors';
-import type { AmenityType, EmployeeProfile, GridPos, ZoneType } from './types';
+import type { AmenityType, AttackType, EmployeeProfile, GridPos, ZoneType } from './types';
 
 /** Façon de jouer d'un niveau de difficulté (détail des réglages dans balance.ts). */
 export interface Playbook {
@@ -30,6 +32,9 @@ export interface Playbook {
   upgrades: number;
   teamBuildingBelow: number;
   amenities: readonly AmenityType[];
+  attacks: readonly AttackType[];
+  attackEverySec: readonly [number, number];
+  aimsAtWeakness: boolean;
 }
 
 /** Ce que voit le concurrent au moment de décider. */
@@ -69,6 +74,20 @@ export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, 
       return;
     }
   }
+}
+
+/**
+ * Prochain coup bas du concurrent, jamais le même deux fois de suite, ou null s'il n'en a
+ * pas les moyens. Les plus malins visent ce que le joueur protège le moins, les autres
+ * choisissent au hasard.
+ */
+export function chooseAttack(s: GameState, player: GameState, level: RivalLevel, previous: AttackType | null, b: Balance): AttackType | null {
+  const play = playbook(level, b);
+  if (s.gameOver || !canAfford({ s, b, play, player }, attackPrice(s, b))) return null;
+  const known = play.attacks.filter((type) => type !== previous || play.attacks.length === 1);
+  const shields = known.map((type) => shieldOf(player, type, b));
+  const options = play.aimsAtWeakness ? known.filter((_, i) => shields[i] === Math.min(...shields)) : known;
+  return options[Math.floor(Math.random() * options.length)] ?? null;
 }
 
 /** De quoi payer les dépenses continues pendant une panne, quand plus rien ne rentre. */

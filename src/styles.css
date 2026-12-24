@@ -104,6 +104,32 @@ html, body {
 }
 #hud-incident strong { color: var(--warn); }
 
+/* Coup bas du concurrent : l'annonce, avec sa riposte à portée de clic. */
+#hud-attack { display: none; }
+#hud-attack.active {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(74, 27, 42, 0.94);
+  border-bottom: 1px solid var(--bad);
+}
+#hud-attack p { margin: 0; }
+#hud-attack strong { color: var(--bad); }
+#hud-attack.won { background: rgba(28, 62, 42, 0.94); border-color: var(--good); }
+#hud-attack.won strong { color: var(--good); }
+#btn-counter {
+  flex: none;
+  pointer-events: auto;
+  padding: 7px 12px;
+  background: var(--bad);
+  color: var(--bg);
+  font-weight: 700;
+}
+#btn-counter:disabled { opacity: 0.45; }
+
 .stat {
   display: flex;
   flex-direction: column;
@@ -274,6 +300,7 @@ button.picked { border-color: var(--accent); }
 
   #hud-top { padding: 5px 6px; gap: 2px; }
   #label-ai .who { display: none; }
+  #hud-attack.active { flex-direction: column; align-items: stretch; gap: 6px; font-size: 11px; }
   /* Quatre boutons sur une ligne, prix en dessous ; l'aide clavier ne sert pas au doigt. */
   #controls { padding: 8px; gap: 6px; flex-wrap: nowrap; align-items: stretch; }
   #controls button { flex: 1 1 0; min-width: 0; font-size: 11px; padding: 6px 4px; text-align: center; }

@@ -1,9 +1,9 @@
 import type { Balance } from '../config/balance';
 import { spotsThrough, type Amenity, type AmenityRotation, type Spot } from './amenity';
 import type { Employee } from './employee';
-import type { GameState } from './gamestate';
+import type { GameState, LastingAttack } from './gamestate';
 import { poleAt } from './office';
-import { posEquals, type AmenityType, type GridPos, type ZoneType } from './types';
+import { posEquals, type AmenityType, type AttackType, type EmployeeProfile, type GridPos, type ZoneType } from './types';
 import type { Zone } from './zone';
 
 /** Burn rate = somme des salaires/sec (assignés ou non). */
@@ -81,9 +81,9 @@ export function chargesPerSec(s: GameState, b: Balance): number {
   return owned.reduce((sum, floor) => sum + floor.chargesPerSec, 0);
 }
 
-/** Dépenses continues, par seconde : salaires, charges, campagnes et aménagements. */
+/** Dépenses continues, par seconde : salaires, charges, campagnes, aménagements et avocats. */
 export function runningCostPerSec(s: GameState, b: Balance): number {
-  return burnRate(s) + chargesPerSec(s, b) + marketingCashCostPerSec(s, b) + amenityCashCostPerSec(s, b);
+  return burnRate(s) + chargesPerSec(s, b) + marketingCashCostPerSec(s, b) + amenityCashCostPerSec(s, b) + legalFeesPerSec(s, b);
 }
 
 /** Variation nette de CASH/sec moyenne (revenu - dépenses continues). */
@@ -179,6 +179,11 @@ export function population(s: GameState): number {
   return s.employees.length;
 }
 
+/** Postes de ce département occupés par quelqu'un. */
+export function staffed(s: GameState, type: ZoneType): number {
+  return s.zones.filter((z) => z.type === type && z.assignedEmployeeId !== null).length;
+}
+
 /** Recrues : tous les employés sauf les cofondateurs, qui ne partent jamais. */
 export function recruits(s: GameState): Employee[] {
   return s.employees.filter((e) => !e.isCofounder);
@@ -271,4 +276,62 @@ export function expandBlocker(s: GameState, b: Balance): string | null {
   if (!next) return 'Tous les étages sont à vous';
   if (s.clients.length < next.clients) return `Il faut ${next.clients} clients actifs`;
   return s.resources.cash < next.cash ? 'CASH insuffisant' : null;
+}
+
+/** Recrue que le concurrent peut débaucher : le profil n'est jamais « cofondateur ». */
+type Recruit = Employee & { profile: EmployeeProfile };
+
+/** Recrues approchées par un débauchage : les plus productives parmi celles qui ont le moral bas. */
+export function poachTargets(s: GameState, b: Balance): Recruit[] {
+  const { belowMood, teamShare } = b.rivalry.attacks.poach;
+  const team = recruits(s) as Recruit[];
+  return team
+    .map((e) => ({ e, mood: moodOf(e, s, b) }))
+    .filter(({ mood }) => mood < belowMood)
+    .sort((x, y) => y.e.productionMultiplier - x.e.productionMultiplier || x.mood - y.mood)
+    .slice(0, Math.ceil(team.length * teamShare))
+    .map(({ e }) => e);
+}
+
+/** Protection contre un coup bas, de 0 (aucune) à 1 (il échoue) : ce qu'on a investi dans le domaine visé. */
+export function shieldOf(s: GameState, type: AttackType, b: Balance): number {
+  const cfg = b.rivalry.attacks;
+  switch (type) {
+    case 'poach':
+      return poachTargets(s, b).length === 0 ? 1 : 0;
+    case 'brandBid':
+      return Math.min(1, s.resources.brand / cfg.brandBid.brandShield);
+    case 'lawsuit':
+      return Math.min(1, s.flags.mvpUpgradeLevel * cfg.lawsuit.shieldPerUpgrade);
+    case 'smear':
+      return Math.min(1, staffed(s, 'marketing') * cfg.smear.shieldPerMarketer);
+    case 'fakeDemos': {
+      const sellers = s.employees.filter((e) => s.zones.some((z) => z.type === 'sales' && z.assignedEmployeeId === e.id));
+      const wariness = sellers.reduce((sum, e) => sum + cfg.fakeDemos.wariness[e.profile], 0);
+      return sellers.length === 0 ? 0 : wariness / sellers.length;
+    }
+    case 'hack':
+      return Math.min(1, staffed(s, 'engineering') * cfg.hack.shieldPerEngineer);
+  }
+}
+
+/** Emprise d'un coup bas qui dure : 0 s'il est terminé, jusqu'à 1 si rien n'en protège. */
+function grip(s: GameState, type: LastingAttack, b: Balance): number {
+  return s.effects[type] > 0 ? 1 - shieldOf(s, type, b) : 0;
+}
+
+/** Part des nouveaux clients détournés par un concurrent qui enchérit sur notre nom. */
+export function divertedShare(s: GameState, b: Balance): number {
+  return b.rivalry.attacks.brandBid.clientsDiverted * grip(s, 'brandBid', b);
+}
+
+/** Part de leur temps que les Sales perdent avec de faux prospects. */
+export function salesDrag(s: GameState, b: Balance): number {
+  return b.rivalry.attacks.fakeDemos.salesLost * grip(s, 'fakeDemos', b);
+}
+
+/** Frais d'avocat pendant un procès, par seconde. */
+export function legalFeesPerSec(s: GameState, b: Balance): number {
+  const share = b.rivalry.attacks.lawsuit.revenueShare * grip(s, 'lawsuit', b);
+  return share > 0 ? revenuePerSec(s, b) * share : 0;
 }

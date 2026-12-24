@@ -5,6 +5,7 @@ import type { Employee } from '../core/employee';
 import type { Departure, GameState } from '../core/gamestate';
 import { poleAt, poleCells } from '../core/office';
 import type { Race } from '../core/race';
+import { counterBlocker, counterCost } from '../core/rivalry';
 import {
   amenityBlocker,
   amenityPole,
@@ -30,6 +31,7 @@ import {
   runningCostPerSec,
   secondsToNextPayment,
   secondsToNextPayroll,
+  shieldOf,
   teamBuildingCost,
   usedSpace,
 } from '../core/selectors';
@@ -37,12 +39,13 @@ import { loadLevel, saveLevel } from '../save';
 import type { AmenityType, EmployeeProfile, GridPos, ZoneType } from '../core/types';
 import type { Zone } from '../core/zone';
 import { AMENITY_LABEL, amenityEffect } from './amenityText';
+import { ATTACK_LABEL, attackForecast, attackOutcome, COUNTER_LABEL } from './attackText';
 import { formatStay, money, plural } from './format';
 import { INCIDENT_LABEL, incidentForecast, incidentOutcome } from './incidentText';
 import { LEVEL_LABEL, LEVEL_STYLE, LEVELS } from './levelText';
 import { smileyHtml } from './smiley';
 
-/** Durée d'affichage du bilan d'un imprévu (secondes de jeu). */
+/** Durée d'affichage du bilan d'un imprévu ou d'un coup bas (secondes de jeu). */
 const OUTCOME_SEC = 10;
 
 /**
@@ -54,6 +57,11 @@ export class Hud {
   private statusEl: HTMLElement;
   private incidentEl: HTMLElement;
   private shownIncident = '';
+  /** Bandeau du coup bas en préparation, avec sa riposte. */
+  private attackEl: HTMLElement;
+  private attackText: HTMLElement;
+  private btnCounter: HTMLButtonElement;
+  private shownAttack = '';
   /** Ascenseur : un bouton par étage, au bord du plateau du joueur. */
   private floorsEl: HTMLElement;
   private shownFloors = '';
@@ -96,6 +104,13 @@ export class Hud {
     this.incidentEl = document.createElement('div');
     this.incidentEl.id = 'hud-incident';
     this.statusEl.insertAdjacentElement('afterend', this.incidentEl);
+    this.attackEl = document.createElement('div');
+    this.attackEl.id = 'hud-attack';
+    this.attackEl.innerHTML = '<p></p><button id="btn-counter"></button>';
+    this.incidentEl.insertAdjacentElement('afterend', this.attackEl);
+    this.attackText = this.attackEl.querySelector('p')!;
+    this.btnCounter = this.attackEl.querySelector('button')!;
+    this.btnCounter.addEventListener('click', () => this.dispatch({ kind: 'counter' }));
 
     this.floorsEl = document.createElement('div');
     this.floorsEl.id = 'floors';
@@ -180,7 +195,7 @@ export class Hud {
             <strong>${LEVEL_LABEL[level]}</strong><small>${LEVEL_STYLE[level]}</small>
           </button>`).join('')}
         </div>
-        <p class="note">À tous les niveaux, il suit les mêmes règles que vous.</p>
+        <p class="note">Il paie tout au même prix que vous, et chaque coup bas lui coûte du CASH. Vous avez ${this.balance.rivalry.noticeSec} s pour riposter.</p>
       </div>
     `;
     const begin = (level: RivalLevel | null): void => {
@@ -562,6 +577,7 @@ export class Hud {
     raceEl.className = `value ${lead > 0 ? 'good' : lead < 0 ? 'bad' : ''}`;
     this.value('rival-level').textContent = LEVEL_LABEL[race.level];
     this.syncIncident(race);
+    this.syncAttack(race);
     this.syncFloors(s, floor);
 
     // Boutons.
@@ -661,6 +677,34 @@ export class Hud {
     if (html === this.shownIncident) return;
     this.shownIncident = html;
     this.incidentEl.innerHTML = html;
+  }
+
+  /** Bandeau du concurrent : le coup bas annoncé et sa riposte, puis son bilan et ce qu'il en reste. */
+  private syncAttack({ player: s, lastAttack }: Race): void {
+    const b = this.balance;
+    const { threat } = s;
+    let text = '';
+    if (threat) {
+      text = `<strong>${ATTACK_LABEL[threat.type]} dans ${Math.ceil(threat.inSec)} s</strong> ${attackForecast(threat.type, s, b)}`;
+    } else if (lastAttack && s.elapsedSec - lastAttack.atSec < OUTCOME_SEC) {
+      text = `<strong>${ATTACK_LABEL[lastAttack.type]} :</strong> ${attackOutcome(lastAttack)}`;
+    } else {
+      const lasting = (['brandBid', 'lawsuit', 'smear', 'fakeDemos'] as const).filter((type) => s.effects[type] > 0);
+      text = lasting.map((type) => `<strong>${ATTACK_LABEL[type]}</strong> encore ${Math.ceil(s.effects[type])} s`).join(' · ');
+    }
+    if (text !== this.shownAttack) {
+      this.shownAttack = text;
+      this.attackText.innerHTML = text;
+      this.attackEl.classList.toggle('active', text !== '');
+      this.attackEl.classList.toggle('won', !threat && lastAttack?.countered === true);
+    }
+    // Déjà protégé : rien à payer, le coup échouera tout seul.
+    this.btnCounter.hidden = !threat || shieldOf(s, threat.type, b) >= 1;
+    if (!threat || this.btnCounter.hidden) return;
+    const { cash, tech } = counterCost(s, threat.type, b);
+    const label = `${COUNTER_LABEL[threat.type]} · ${tech > 0 ? `${tech} TECH` : money(cash)}`;
+    if (this.btnCounter.textContent !== label) this.btnCounter.textContent = label;
+    this.btnCounter.disabled = s.paused || this.locked || counterBlocker(s, b) !== null;
   }
 
   /** Humeur moyenne des recrues, avec son smiley. */

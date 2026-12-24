@@ -1,8 +1,8 @@
 import type { Balance } from '../config/balance';
 import { createAmenity } from './amenity';
-import { createEmployee } from './employee';
 import type { GameState } from './gamestate';
 import { addFloor, createOffice, poleAt, poleCells } from './office';
+import { counterBlocker, counterCost } from './rivalry';
 import {
   amenityBlocker,
   amenityPole,
@@ -17,6 +17,7 @@ import {
   teamBuildingCost,
   zoneAt,
 } from './selectors';
+import { hire } from './simulation';
 import type { AmenityType, EmployeeProfile, GridPos, Rotation } from './types';
 import { createZone } from './zone';
 
@@ -36,7 +37,8 @@ export type Command =
   | { kind: 'removeAmenity'; id: number }
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
   | { kind: 'upgradeMvp' }
-  | { kind: 'expand' };
+  | { kind: 'expand' }
+  | { kind: 'counter' };
 
 export interface CommandResult {
   ok: boolean;
@@ -73,6 +75,8 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return upgradeMvp(s, b);
     case 'expand':
       return expand(s, b);
+    case 'counter':
+      return counter(s, b);
   }
 }
 
@@ -180,9 +184,7 @@ function recruit(s: GameState, profile: EmployeeProfile, zoneId: number, b: Bala
   s.resources.cash -= cfg.cashCost;
   s.resources.brand -= cfg.brandCost;
 
-  const emp = createEmployee(s.nextEmployeeId++, cfg.salaryPerSec, b.happiness.start, false, cfg.productionMultiplier, profile);
-  s.employees.push(emp);
-
+  const emp = hire(s, profile, b);
   emp.assignedZoneId = zone.id;
   zone.assignedEmployeeId = emp.id;
 
@@ -222,6 +224,17 @@ function expand(s: GameState, b: Balance): CommandResult {
   s.resources.cash -= next.cash;
   if (s.office.level === 'garage') moveIn(s, b);
   else addFloor(s.office);
+  return ok();
+}
+
+/** Riposte au coup bas annoncé : il n'aura aucun effet. */
+function counter(s: GameState, b: Balance): CommandResult {
+  const blocker = counterBlocker(s, b);
+  if (blocker || !s.threat) return fail(blocker ?? 'Aucun coup bas à contrer');
+  const { cash, tech } = counterCost(s, s.threat.type, b);
+  s.resources.cash -= cash;
+  s.resources.tech -= tech;
+  s.threat.countered = true;
   return ok();
 }
 

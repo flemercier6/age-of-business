@@ -1,17 +1,21 @@
 import type { Balance } from '../config/balance';
 import { createClient } from './client';
-import type { Employee } from './employee';
-import type { GameState, LastingIncident } from './gamestate';
+import { createEmployee, type Employee } from './employee';
+import type { GameState, LastingEffect } from './gamestate';
 import {
   amenityCashCostPerSec,
   brandSalesMultiplier,
   chargesPerSec,
+  divertedShare,
   effectiveRevenuePerPayment,
   expectedStaySec,
+  legalFeesPerSec,
   moodOf,
   poleOutput,
   recruits,
+  salesDrag,
 } from './selectors';
+import type { EmployeeProfile } from './types';
 
 /**
  * Avance la simulation d'un pas de dt SECONDES.
@@ -24,7 +28,7 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   const r = s.resources;
   let clientAccrualThisTick = 0;
   const down = s.effects.outage > 0; // panne : ni ventes, ni versements
-  const demand = s.effects.boom > 0 ? 1 + b.incidents.boom.salesBonus : 1;
+  const demand = (s.effects.boom > 0 ? 1 + b.incidents.boom.salesBonus : 1) * (1 - salesDrag(s, b));
 
   // 1) Construction des zones en cours, puis production.
   for (const zone of s.zones) {
@@ -44,6 +48,7 @@ export function tick(s: GameState, dt: number, b: Balance): void {
       }
       case 'marketing': {
         r.cash -= b.zones.marketing.cashCostPerSec * dt;
+        if (s.effects.smear > 0) break; // les faux avis couvrent les campagnes
         r.brand = Math.min(b.brand.max, r.brand + b.zones.marketing.brandPerSec * prodMult * dt);
         break;
       }
@@ -64,12 +69,14 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   // 3) Acquisition de clients : on accumule la fraction puis on crée des
   //    clients ENTIERS. Chaque nouveau client tire son nombre de versements.
   s.clientAccrual += clientAccrualThisTick;
+  const diverted = divertedShare(s, b);
   while (s.clientAccrual >= 1) {
     s.clientAccrual -= 1;
     const { minPayments, maxPayments } = b.clientLifecycle;
     const span = maxPayments - minPayments + 1;
     const payments = minPayments + Math.floor(Math.random() * span);
-    s.clients.push(createClient(s.nextClientId++, payments));
+    const signed = Math.random() < diverted ? s.divertedClients : s.clients;
+    signed.push(createClient(s.nextClientId++, payments));
   }
 
   // 4) Versements périodiques : toutes les billingCycleSec, chaque client paie
@@ -94,11 +101,11 @@ export function tick(s: GameState, dt: number, b: Balance): void {
     r.cash -= salaries * b.payroll.cycleSec;
   }
 
-  // 6) Charges des étages. Aménagements : fonctionnement et travaux. Puis humeur et départs.
-  r.cash -= (chargesPerSec(s, b) + amenityCashCostPerSec(s, b)) * dt;
+  // 6) Charges des étages et avocats. Aménagements : fonctionnement et travaux. Puis humeur et départs.
+  r.cash -= (chargesPerSec(s, b) + amenityCashCostPerSec(s, b) + legalFeesPerSec(s, b)) * dt;
   for (const a of s.amenities) a.buildSecondsRemaining = Math.max(0, a.buildSecondsRemaining - dt);
   updateTeam(s, dt, b);
-  for (const key of Object.keys(s.effects) as LastingIncident[]) s.effects[key] = Math.max(0, s.effects[key] - dt);
+  for (const key of Object.keys(s.effects) as LastingEffect[]) s.effects[key] = Math.max(0, s.effects[key] - dt);
 
   // 7) Timer de survie.
   s.elapsedSec += dt;
@@ -119,6 +126,14 @@ function updateTeam(s: GameState, dt: number, b: Balance): void {
     e.happiness = Math.max(1, e.happiness - loss * dt);
     if (Math.random() < dt / expectedStaySec(e.profile, moodOf(e, s, b), b)) leave(s, e);
   }
+}
+
+/** Une recrue rejoint l'entreprise, sans poste pour l'instant. */
+export function hire(s: GameState, profile: EmployeeProfile, b: Balance): Employee {
+  const { salaryPerSec, productionMultiplier } = b.profiles[profile];
+  const e = createEmployee(s.nextEmployeeId++, salaryPerSec, b.happiness.start, false, productionMultiplier, profile);
+  s.employees.push(e);
+  return e;
 }
 
 /** Un employé quitte l'entreprise : son poste se libère. */
