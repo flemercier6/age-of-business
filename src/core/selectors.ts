@@ -11,12 +11,12 @@ export function burnRate(s: GameState): number {
   return s.employees.reduce((sum, e) => sum + e.salaryPerSec, 0);
 }
 
-/** Coût CASH/sec des zones Marketing actuellement actives. */
 /** Coût de fonctionnement des aménagements en service, par seconde. */
 export function amenityCashCostPerSec(s: GameState, b: Balance): number {
   return s.amenities.reduce((sum, a) => sum + (a.buildSecondsRemaining > 0 ? 0 : b.amenities[a.type].cashPerSec), 0);
 }
 
+/** Coût CASH/sec des zones Marketing actuellement actives. */
 export function marketingCashCostPerSec(s: GameState, b: Balance): number {
   const active = s.zones.filter((z) => z.type === 'marketing' && z.assignedEmployeeId !== null);
   return active.length * b.zones.marketing.cashCostPerSec;
@@ -39,14 +39,21 @@ export function clientCount(s: GameState): number {
 
 /**
  * Montant CASH effectivement payé par un client à chaque versement, après
- * application cumulative des paliers d'amélioration MVP déjà acquis.
+ * application cumulative des paliers d'amélioration MVP déjà acquis, et de la
+ * guerre des prix en cours.
  */
 export function effectiveRevenuePerPayment(s: GameState, b: Balance): number {
   let total = s.mvpRevenuePerPayment;
   for (let i = 0; i < s.flags.mvpUpgradeLevel; i++) {
     total += b.product.upgrades[i].revenuePerPaymentBonus;
   }
-  return total;
+  return total * (1 - priceCut(s, b));
+}
+
+/** Baisse des versements pendant une guerre des prix (0 = aucune) : un bon produit la limite. */
+export function priceCut(s: GameState, b: Balance): number {
+  const { cut, cutPerUpgrade } = b.incidents.priceWar;
+  return s.effects.priceWar > 0 ? Math.max(0, cut - cutPerUpgrade * s.flags.mvpUpgradeLevel) : 0;
 }
 
 /**
@@ -68,9 +75,20 @@ export function secondsToNextPayroll(s: GameState, b: Balance): number {
   return Math.max(0, b.payroll.cycleSec - s.payrollTimerSec);
 }
 
-/** Variation nette de CASH/sec moyenne (revenu - salaires - coût marketing). */
+/** Charges des étages occupés, par seconde. */
+export function chargesPerSec(s: GameState, b: Balance): number {
+  const owned = b.offices[s.office.level].floors.slice(0, s.office.floors);
+  return owned.reduce((sum, floor) => sum + floor.chargesPerSec, 0);
+}
+
+/** Dépenses continues, par seconde : salaires, charges, campagnes et aménagements. */
+export function runningCostPerSec(s: GameState, b: Balance): number {
+  return burnRate(s) + chargesPerSec(s, b) + marketingCashCostPerSec(s, b) + amenityCashCostPerSec(s, b);
+}
+
+/** Variation nette de CASH/sec moyenne (revenu - dépenses continues). */
 export function netCashPerSec(s: GameState, b: Balance): number {
-  return revenuePerSec(s, b) - burnRate(s) - marketingCashCostPerSec(s, b) - amenityCashCostPerSec(s, b);
+  return revenuePerSec(s, b) - runningCostPerSec(s, b);
 }
 
 export function zoneAt(s: GameState, pos: GridPos): Zone | undefined {
@@ -119,7 +137,7 @@ export function amenityBlocker(s: GameState, type: AmenityType, pos: GridPos, b:
   const cfg = b.amenities[type];
   const pole = poleAt(s.office, pos);
   if (!pole || !fitsPole(type, pole, b)) return 'Pas dans ce pôle';
-  const twin = s.amenities.some((a) => a.type === type && (cfg.reach === 'all' || amenityPole(s, a) === pole));
+  const twin = s.amenities.some((a) => a.type === type && serves(s, a, pole, pos.floor, b));
   if (cfg.unique && twin) return 'Déjà installé';
   const size = cfg.size[0] * cfg.size[1];
   if (!findSpot(s, type, pos, b)) return size > 1 ? `Il faut ${size} cases libres` : 'Case déjà occupée';
@@ -129,7 +147,7 @@ export function amenityBlocker(s: GameState, type: AmenityType, pos: GridPos, b:
 /** Vrai si un aménagement peut se construire dans ce pôle. */
 export function fitsPole(type: AmenityType, pole: ZoneType, b: Balance): boolean {
   const { reach } = b.amenities[type];
-  return reach === 'all' || reach === 'pole' || reach === pole;
+  return reach !== 'engineering' || pole === 'engineering';
 }
 
 /** Pôle qui accueille un aménagement. */
@@ -137,12 +155,18 @@ export function amenityPole(s: GameState, a: Amenity): ZoneType | null {
   return poleAt(s.office, a.cells[0]);
 }
 
-/** Production d'un pôle, 1 = normale : les aménagements en service l'augmentent. */
-export function poleOutput(s: GameState, pole: ZoneType, b: Balance): number {
+/** Vrai si l'effet d'un aménagement atteint ce pôle, à cet étage. */
+function serves(s: GameState, a: Amenity, pole: ZoneType, floor: number, b: Balance): boolean {
+  const { reach } = b.amenities[a.type];
+  if (reach === 'company') return true;
+  return a.cells[0].floor === floor && (reach === 'floor' || amenityPole(s, a) === pole);
+}
+
+/** Production d'un pôle à un étage, 1 = normale : les aménagements en service l'augmentent. */
+export function poleOutput(s: GameState, pole: ZoneType, floor: number, b: Balance): number {
   return s.amenities.reduce((sum, a) => {
-    const cfg = b.amenities[a.type];
-    const helps = a.buildSecondsRemaining === 0 && (cfg.reach === 'all' || amenityPole(s, a) === pole);
-    return sum + (helps ? cfg.output : 0);
+    const helps = a.buildSecondsRemaining === 0 && serves(s, a, pole, floor, b);
+    return sum + (helps ? b.amenities[a.type].output : 0);
   }, 1);
 }
 
@@ -160,14 +184,20 @@ export function recruits(s: GameState): Employee[] {
   return s.employees.filter((e) => !e.isCofounder);
 }
 
-/** Niveaux d'humeur apportés à toute l'équipe par les aménagements en service. */
-export function amenityMood(s: GameState, b: Balance): number {
-  return s.amenities.reduce((sum, a) => sum + (a.buildSecondsRemaining > 0 ? 0 : b.amenities[a.type].mood), 0);
+/** Niveaux d'humeur apportés aux équipes d'un étage par ses aménagements en service. */
+function amenityMood(s: GameState, floor: number, b: Balance): number {
+  return s.amenities.reduce((sum, a) => {
+    const helps = a.buildSecondsRemaining === 0 && a.cells[0].floor === floor;
+    return sum + (helps ? b.amenities[a.type].mood : 0);
+  }, 0);
 }
 
-/** Humeur d'un employé, de 1 à 5 : la sienne, plus l'effet des aménagements. */
+/** Humeur d'un employé, de 1 à 5 : la sienne, plus l'effet des aménagements de son étage.
+ *  Sans poste, il attend au premier. */
 export function moodOf(e: Employee, s: GameState, b: Balance): number {
-  return Math.min(b.happiness.max, e.happiness + amenityMood(s, b));
+  if (s.amenities.length === 0) return e.happiness;
+  const floor = s.zones.find((z) => z.id === e.assignedZoneId)?.pos.floor ?? 0;
+  return Math.min(b.happiness.max, e.happiness + amenityMood(s, floor, b));
 }
 
 /** Humeur en smileys entiers, de 1 (furieux) à 5 (ravi). */
@@ -220,6 +250,25 @@ export function canLaunchMvp(s: GameState, b: Balance): boolean {
   return canSaaS || canAI;
 }
 
-export function canRelocate(s: GameState, b: Balance): boolean {
-  return s.office.level === 'garage' && s.resources.cash >= b.offices.relocateCost;
+/**
+ * Prochain agrandissement : l'entrée dans l'immeuble, puis un étage de plus. Prix, charges
+ * et clients actifs exigés ; null quand tous les étages sont achetés.
+ */
+export function nextFloor(s: GameState, b: Balance): { cash: number; chargesPerSec: number; clients: number } | null {
+  const { floors, clientsToMoveIn } = b.offices.office;
+  const owned = floorsOwned(s);
+  return owned < floors.length ? { ...floors[owned], clients: owned === 0 ? clientsToMoveIn : 0 } : null;
+}
+
+/** Étages achetés dans l'immeuble : 0 tant qu'on est au garage. */
+export function floorsOwned(s: GameState): number {
+  return s.office.level === 'garage' ? 0 : s.office.floors;
+}
+
+/** Ce qui empêche de s'agrandir, ou null si c'est possible. */
+export function expandBlocker(s: GameState, b: Balance): string | null {
+  const next = nextFloor(s, b);
+  if (!next) return 'Tous les étages sont à vous';
+  if (s.clients.length < next.clients) return `Il faut ${next.clients} clients actifs`;
+  return s.resources.cash < next.cash ? 'CASH insuffisant' : null;
 }

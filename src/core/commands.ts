@@ -2,14 +2,16 @@ import type { Balance } from '../config/balance';
 import { createAmenity } from './amenity';
 import { createEmployee } from './employee';
 import type { GameState } from './gamestate';
-import { createOffice, poleAt, poleCells } from './office';
+import { addFloor, createOffice, poleAt, poleCells } from './office';
 import {
   amenityBlocker,
   amenityPole,
+  expandBlocker,
   findSpot,
   isOccupied,
   moodLevel,
   moodOf,
+  nextFloor,
   population,
   recruits,
   teamBuildingCost,
@@ -34,7 +36,7 @@ export type Command =
   | { kind: 'removeAmenity'; id: number }
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
   | { kind: 'upgradeMvp' }
-  | { kind: 'relocate' };
+  | { kind: 'expand' };
 
 export interface CommandResult {
   ok: boolean;
@@ -69,8 +71,8 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return launchMvp(s, cmd.mvpType, b);
     case 'upgradeMvp':
       return upgradeMvp(s, b);
-    case 'relocate':
-      return relocate(s, b);
+    case 'expand':
+      return expand(s, b);
   }
 }
 
@@ -212,12 +214,20 @@ function launchMvp(s: GameState, mvpType: 'saas' | 'ai', b: Balance): CommandRes
   return ok();
 }
 
-function relocate(s: GameState, b: Balance): CommandResult {
-  if (s.office.level !== 'garage') return fail('Déjà au niveau maximum');
-  if (s.resources.cash < b.offices.relocateCost) return fail('CASH insuffisant');
-  s.resources.cash -= b.offices.relocateCost;
-  // Chacun rejoint son pôle dans les nouveaux locaux, plus grands pour tous les pôles :
-  // les aménagements d'abord, du plus grand au plus petit, puis les postes.
+/** Quitte le garage pour le premier étage de l'immeuble, puis en achète un de plus à chaque fois. */
+function expand(s: GameState, b: Balance): CommandResult {
+  const next = nextFloor(s, b);
+  const blocker = expandBlocker(s, b);
+  if (blocker || !next) return fail(blocker ?? 'Tous les étages sont à vous');
+  s.resources.cash -= next.cash;
+  if (s.office.level === 'garage') moveIn(s, b);
+  else addFloor(s.office);
+  return ok();
+}
+
+/** Chacun rejoint son pôle dans l'immeuble, où tous les pôles sont plus grands : les
+ *  aménagements d'abord, du plus grand au plus petit, puis les postes. */
+function moveIn(s: GameState, b: Balance): void {
   const { zones } = s;
   const amenities = s.amenities.map((a) => ({ a, pole: amenityPole(s, a) }));
   amenities.sort((x, y) => y.a.cells.length - x.a.cells.length);
@@ -232,5 +242,4 @@ function relocate(s: GameState, b: Balance): CommandResult {
     zone.pos = poleCells(s.office, zone.type).find((c) => !isOccupied(s, c)) ?? zone.pos;
     s.zones.push(zone);
   }
-  return ok();
 }

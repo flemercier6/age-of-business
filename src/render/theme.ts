@@ -20,7 +20,7 @@ export const DPR = Math.min(2, typeof window !== 'undefined' ? window.devicePixe
 export const CANVAS = { width: Math.round(vw * DPR), height: Math.round(vh * DPR) };
 
 /**
- * Part de l'écran réservée au plateau du joueur ; l'IA prend le reste. Le joueur
+ * Part de l'écran réservée au plateau du joueur ; le concurrent prend le reste. Le joueur
  * agit sur son plateau, il ne fait que surveiller celui du concurrent.
  */
 export const PLAYER_W = Math.round(CANVAS.width * 0.62);
@@ -56,7 +56,7 @@ export const COLORS = {
   pillText: '#3a3532',
   pillTextSelected: '#ffffff',
   progressTrack: 0xd9d3ca,
-  /** Pastille des aménagements qui profitent à toute l'entreprise. */
+  /** Pastille des aménagements qui profitent à plusieurs pôles. */
   sharedDot: 0xe0a23c,
   bench: 0x26222b,
   benchLabel: '#b9b0bf',
@@ -92,6 +92,9 @@ export const LEAVE_MS = 700;
  *  bureau, où le rose et le parquet se confondraient. (1 = ~65 % réels, voir pole_carpet.) */
 export const CARPET_ALPHA: Record<OfficeLevel, number> = { garage: 0.7, office: 0.9 };
 
+/** Teinte de fin de journée posée sur les alentours : l'œil reste sur la pièce, éclairée. */
+export const OUTSIDE_TINT = 0xcfd0de;
+
 /** Opacité du mobilier d'un département construit mais sans employé. */
 export const EMPTY_DESK_ALPHA = 0.5;
 
@@ -100,6 +103,10 @@ export const EMPTY_DESK_ALPHA = 0.5;
  * iso : une case plus proche de la caméra (row + col plus grand) passe devant.
  */
 export const DEPTH = {
+  /** Rue, jardin, immeubles : tout ce qui entoure la pièce. */
+  outside: -10,
+  /** Façades des étages du dessous, chacune par-dessus la précédente. */
+  storey: (floor: number) => -9 + floor * 0.1,
   room: 0,
   carpet: 1,
   floorMarks: 2,

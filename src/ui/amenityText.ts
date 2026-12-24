@@ -17,6 +17,6 @@ export const AMENITY_LABEL: Record<AmenityType, string> = {
 export function amenityEffect(type: AmenityType, poleLabel: string, b: Balance): string {
   const { mood, output, reach, cashPerSec } = b.amenities[type];
   if (mood > 0) return `humeur +${mood}`;
-  const boost = `${reach === 'all' ? 'tous les pôles' : poleLabel} +${Math.round(output * 100)} %`;
+  const boost = `${reach === 'company' ? 'toute l’entreprise' : poleLabel} +${Math.round(output * 100)} %`;
   return cashPerSec > 0 ? `${boost} · −${cashPerSec} $/s` : boost;
 }

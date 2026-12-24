@@ -1,4 +1,4 @@
-import type { GridPos } from '../../core/types';
+import type { TilePos } from '../../core/types';
 import type { Projection } from './Projection';
 
 /**
@@ -26,7 +26,7 @@ export class IsoProjection implements Projection {
     this.hh = tileHeight / 2;
   }
 
-  tileToScreen(pos: GridPos): { x: number; y: number } {
+  tileToScreen(pos: TilePos): { x: number; y: number } {
     return {
       x: this.originX + (pos.col - pos.row) * this.hw,
       y: this.originY + (pos.col + pos.row) * this.hh,
@@ -34,12 +34,12 @@ export class IsoProjection implements Projection {
   }
 
   /** Coin haut-gauche de la boîte englobante du losange (compat interface). */
-  tileTopLeft(pos: GridPos): { x: number; y: number } {
+  tileTopLeft(pos: TilePos): { x: number; y: number } {
     const c = this.tileToScreen(pos);
     return { x: c.x - this.hw, y: c.y - this.hh };
   }
 
-  tilePolygon(pos: GridPos): { x: number; y: number }[] {
+  tilePolygon(pos: TilePos): { x: number; y: number }[] {
     const c = this.tileToScreen(pos);
     return [
       { x: c.x, y: c.y - this.hh }, // haut
@@ -49,7 +49,7 @@ export class IsoProjection implements Projection {
     ];
   }
 
-  screenToTile(x: number, y: number): GridPos {
+  screenToTile(x: number, y: number): TilePos {
     // Inverse exacte de tileToScreen : la grille iso pave le plan, on arrondit
     // au centre de losange le plus proche.
     const dx = (x - this.originX) / this.hw; // = col - row

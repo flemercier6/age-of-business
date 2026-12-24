@@ -20,7 +20,7 @@ export class InputController {
 
   constructor(
     scene: Phaser.Scene,
-    private state: GameState,
+    private getState: () => GameState,
     private dispatch: (cmd: Command) => void,
     private hud: Hud,
     /** Point écran → case de la grille du joueur, ou null hors grille. */
@@ -31,13 +31,17 @@ export class InputController {
     if (kb) {
       kb.addCapture('SPACE');
       kb.on('keydown-SPACE', () => {
-        if (!this.state.gameOver) this.state.paused = !this.state.paused;
+        if (!this.state.gameOver && !this.hud.isModalLocked()) this.state.paused = !this.state.paused;
       });
       kb.on('keydown-R', () => {
         const p = scene.input.activePointer;
         this.rotateAt(p.x, p.y);
       });
     }
+  }
+
+  private get state(): GameState {
+    return this.getState();
   }
 
   /** Clic gauche confirmé (pas un drag). */
@@ -101,10 +105,10 @@ export class InputController {
   /** Vérifie les conditions bloquantes communes aux deux types de clic. Retourne false si bloqué. */
   private guardCommon(screenX: number, screenY: number): boolean {
     if (screenX < 0 || screenX > CANVAS.width || screenY < 0 || screenY > CANVAS.height) return false;
-    if (screenX > PLAYER_W) return false; // zone du board IA — ignorer
+    if (screenX > PLAYER_W) return false; // plateau du concurrent — ignorer
     if (this.state.gameOver) return false;
     if (this.hud.isMenuOpen()) {
-      this.hud.closeOverlay();
+      if (!this.hud.isModalLocked()) this.hud.closeOverlay();
       return false;
     }
     if (this.state.paused) {

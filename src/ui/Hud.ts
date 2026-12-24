@@ -1,40 +1,49 @@
-import type { Balance } from '../config/balance';
+import type { Balance, RivalLevel } from '../config/balance';
 import type { Amenity } from '../core/amenity';
 import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
 import type { Departure, GameState } from '../core/gamestate';
 import { poleAt, poleCells } from '../core/office';
+import type { Race } from '../core/race';
 import {
   amenityBlocker,
-  amenityCashCostPerSec,
   amenityPole,
   averageMood,
   brandSalesMultiplier,
-  burnRate,
   canLaunchMvp,
+  chargesPerSec,
   effectiveRevenuePerPayment,
+  expandBlocker,
   fitsPole,
+  floorsOwned,
   isBrandDecaying,
   isOccupied,
-  marketingCashCostPerSec,
   marketingSalesBonus,
   moodLevel,
   moodOf,
   netCashPerSec,
+  nextFloor,
   poleOutput,
   population,
   recruits,
   revenuePerSec,
+  runningCostPerSec,
   secondsToNextPayment,
   secondsToNextPayroll,
   teamBuildingCost,
   usedSpace,
 } from '../core/selectors';
+import { loadLevel, saveLevel } from '../save';
 import type { AmenityType, EmployeeProfile, GridPos, ZoneType } from '../core/types';
 import type { Zone } from '../core/zone';
 import { AMENITY_LABEL, amenityEffect } from './amenityText';
-import { formatStay, plural } from './format';
+import { formatStay, money, plural } from './format';
+import { INCIDENT_LABEL, incidentForecast, incidentOutcome } from './incidentText';
+import { LEVEL_LABEL, LEVEL_STYLE, LEVELS } from './levelText';
 import { smileyHtml } from './smiley';
+
+/** Durée d'affichage du bilan d'un imprévu (secondes de jeu). */
+const OUTCOME_SEC = 10;
 
 /**
  * HUD en overlay HTML/DOM (au-dessus du canvas Phaser).
@@ -43,17 +52,23 @@ import { smileyHtml } from './smiley';
  */
 export class Hud {
   private statusEl: HTMLElement;
+  private incidentEl: HTMLElement;
+  private shownIncident = '';
+  /** Ascenseur : un bouton par étage, au bord du plateau du joueur. */
+  private floorsEl: HTMLElement;
+  private shownFloors = '';
   private overlayEl: HTMLElement;
 
   private btnMvp!: HTMLButtonElement;
-  private btnRelocate!: HTMLButtonElement;
+  private btnExpand!: HTMLButtonElement;
   private btnTeam!: HTMLButtonElement;
   private btnRotate!: HTMLButtonElement;
 
   private zoneMenuZoneId: number | null = null;
   /** Poste de l'employé sélectionné, cible du bouton « Pivoter ». */
   private selectedZoneId: number | null = null;
-  private gameOverShown = false;
+  /** Menu de départ ou écran de fin affiché : le plateau ne répond plus. */
+  private locked = false;
 
   private flashMsg = '';
   private flashUntil = 0;
@@ -67,6 +82,7 @@ export class Hud {
 
   constructor(
     private dispatch: (cmd: Command) => void,
+    showFloor: (floor: number) => void,
     private balance: Balance,
   ) {
     const top = document.getElementById('hud-top')!;
@@ -77,6 +93,17 @@ export class Hud {
     this.statusEl = document.createElement('div');
     this.statusEl.id = 'hud-status';
     top.insertAdjacentElement('afterend', this.statusEl);
+    this.incidentEl = document.createElement('div');
+    this.incidentEl.id = 'hud-incident';
+    this.statusEl.insertAdjacentElement('afterend', this.incidentEl);
+
+    this.floorsEl = document.createElement('div');
+    this.floorsEl.id = 'floors';
+    document.getElementById('side-labels')!.insertAdjacentElement('afterend', this.floorsEl);
+    this.floorsEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button');
+      if (btn) showFloor(Number(btn.dataset.floor));
+    });
 
     const win = this.balance.competition.winClients;
     top.innerHTML = `
@@ -94,19 +121,19 @@ export class Hud {
 
     controls.innerHTML = `
       <button id="btn-mvp"></button>
-      <button id="btn-relocate"></button>
+      <button id="btn-expand"></button>
       <button id="btn-team"></button>
       <button id="btn-rotate">Pivoter</button>
-      <span class="hint">ESPACE = pause · R = pivoter · clic case libre = aménager · clic bureau vide = recruter · clic employé puis clic droit = réassigner</span>
+      <span class="hint">ESPACE = pause · ↑ ↓ = changer d’étage · R = pivoter · clic case libre = aménager · clic bureau vide = recruter · clic employé puis clic droit = réassigner</span>
     `;
     this.btnMvp = document.getElementById('btn-mvp') as HTMLButtonElement;
-    this.btnRelocate = document.getElementById('btn-relocate') as HTMLButtonElement;
+    this.btnExpand = document.getElementById('btn-expand') as HTMLButtonElement;
     this.btnTeam = document.getElementById('btn-team') as HTMLButtonElement;
     this.btnTeam.title = 'Remonte l’humeur de toutes vos recrues : elles restent plus longtemps.';
 
     this.btnMvp.addEventListener('click', () => this.openMvpModal());
     this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
-    this.btnRelocate.addEventListener('click', () => this.dispatch({ kind: 'relocate' }));
+    this.btnExpand.addEventListener('click', () => this.dispatch({ kind: 'expand' }));
     this.btnTeam.addEventListener('click', () => this.dispatch({ kind: 'teamBuilding' }));
     this.btnRotate.addEventListener('click', () => {
       if (this.selectedZoneId !== null) this.dispatch({ kind: 'rotate', id: this.selectedZoneId });
@@ -123,9 +150,59 @@ export class Hud {
   }
 
   /** Prévient le joueur : un poste vient de se vider. */
-  private announce({ profile, zoneType }: Departure): void {
-    const from = zoneType ? `le pôle ${this.zoneTypeLabel(zoneType)}` : 'le banc';
+  private announce({ profile, zoneType, floor }: Departure, tower: boolean): void {
+    const where = tower && floor !== null ? ` à l’étage ${floor + 1}` : '';
+    const from = zoneType ? `le pôle ${this.zoneTypeLabel(zoneType)}${where}` : 'le banc';
     this.flash(`Un ${this.profileLabel(profile)} a quitté ${from}`, 5000);
+  }
+
+  /**
+   * Menu de départ : reprendre la partie enregistrée (`start(null)`) ou en commencer
+   * une au niveau choisi.
+   */
+  openStartMenu(saved: Race | null, start: (level: RivalLevel | null) => void): void {
+    const { winClients, defaultLevel } = this.balance.competition;
+    const last = loadLevel() ?? defaultLevel;
+    const resume = saved
+      ? `<button id="resume" class="picked"><strong>Reprendre la partie</strong>
+          <small>${LEVEL_LABEL[saved.level]} · ${this.formatTime(saved.player.elapsedSec)} · ${plural(saved.player.clients.length, 'client')} contre ${saved.rival.clients.length}</small>
+        </button>
+        <h3>Ou nouvelle partie (elle remplace celle en cours)</h3>`
+      : '<h3>Choisissez votre concurrent</h3>';
+    this.locked = true;
+    this.overlayEl.innerHTML = `
+      <div class="modal">
+        <h2>Age of Business</h2>
+        <p>Le premier à ${winClients} clients actifs gagne. Comptez 30 à 60 minutes.</p>
+        <div class="options start-menu">
+          ${resume}
+          ${LEVELS.map((level) => `<button data-level="${level}" class="${!saved && level === last ? 'picked' : ''}">
+            <strong>${LEVEL_LABEL[level]}</strong><small>${LEVEL_STYLE[level]}</small>
+          </button>`).join('')}
+        </div>
+        <p class="note">À tous les niveaux, il suit les mêmes règles que vous.</p>
+      </div>
+    `;
+    const begin = (level: RivalLevel | null): void => {
+      if (level) saveLevel(level);
+      this.locked = false;
+      this.closeOverlay();
+      start(level);
+    };
+    document.getElementById('resume')?.addEventListener('click', () => {
+      // Les départs d'avant la reprise ont déjà été annoncés.
+      this.departuresSeen = saved?.player.departures.length ?? 0;
+      begin(null);
+    });
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-level]').forEach((btn) => {
+      btn.addEventListener('click', () => begin(btn.dataset.level as RivalLevel));
+    });
+    this.overlayEl.classList.add('active');
+  }
+
+  /** Vrai quand la fenêtre ouverte attend une réponse : un clic à côté ne la ferme pas. */
+  isModalLocked(): boolean {
+    return this.locked;
   }
 
   isMenuOpen(): boolean {
@@ -136,19 +213,19 @@ export class Hud {
   openBuildMenu(pos: GridPos): void {
     const s = this.lastState;
     const pole = s && poleAt(s.office, pos);
-    if (this.gameOverShown || !pole) return;
+    if (this.locked || !pole) return;
     const b = this.balance;
     const role: Record<ZoneType, string> = {
       engineering: 'Produit de la TECH, pour lancer puis améliorer le MVP.',
       marketing: `Accélère tous vos Sales (+${Math.round(marketingSalesBonus(b) * 100)} %), coûte ${b.zones.marketing.cashCostPerSec}&nbsp;$/s.`,
       sales: 'Acquiert des CLIENTS, une fois le MVP lancé.',
     };
-    const free = poleCells(s.office, pole).filter((c) => !isOccupied(s, c)).length;
-    const boost = Math.round((poleOutput(s, pole, b) - 1) * 100);
+    const free = poleCells(s.office, pole).filter((c) => c.floor === pos.floor && !isOccupied(s, c)).length;
+    const boost = Math.round((poleOutput(s, pole, pos.floor, b) - 1) * 100);
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>Pôle ${this.zoneTypeLabel(pole)}</h2>
-        <p>${role[pole]}<br>Espace libre : ${plural(s.office.space - usedSpace(s), 'case')}, dont ${free} dans ce pôle${boost > 0 ? ` · Efficacité +${boost} %` : ''}</p>
+        <p>${role[pole]}<br>Espace libre : ${plural(free, 'case')} dans ce pôle, ${s.office.space - usedSpace(s)} en tout${boost > 0 ? ` · Efficacité +${boost} %` : ''}</p>
         <div class="options">
           <button id="build-ok" class="${this.zoneClass(pole)}">Installer un poste<span class="cost">${b.zones[pole].buildCost} $</span></button>
           ${this.amenityButtonsHtml(s, pos, pole)}
@@ -188,7 +265,7 @@ export class Hud {
     const section = (title: string, list: AmenityType[]): string =>
       `<h3>${title}</h3><div class="amenities">${list.map(button).join('')}</div>`;
     return (
-      section('Détente : l’équipe reste plus longtemps', types.filter((t) => b.amenities[t].mood > 0)) +
+      section(`Détente : l’équipe${s.office.floors > 1 ? ' de l’étage' : ''} reste plus longtemps`, types.filter((t) => b.amenities[t].mood > 0)) +
       section('Efficacité : les équipes produisent plus', types.filter((t) => b.amenities[t].output > 0))
     );
   }
@@ -196,7 +273,7 @@ export class Hud {
   /** Aménagement déjà posé : le pivoter, ou libérer la place. */
   openAmenityMenu(amenity: Amenity): void {
     const s = this.lastState;
-    if (this.gameOverShown || !s) return;
+    if (this.locked || !s) return;
     const pole = amenityPole(s, amenity);
     const effect = amenityEffect(amenity.type, pole ? this.zoneTypeLabel(pole) : '', this.balance);
     const left = Math.ceil(amenity.buildSecondsRemaining);
@@ -226,7 +303,7 @@ export class Hud {
 
   /** Ouvre le menu de recrutement / gestion d'une zone cliquée. */
   openZoneMenu(zone: Zone, occupant: Employee | undefined): void {
-    if (this.gameOverShown) return;
+    if (this.locked) return;
     this.zoneMenuZoneId = zone.id;
     const s = this.lastState;
     const b = this.balance;
@@ -344,7 +421,7 @@ export class Hud {
       <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:2px;">
         <strong style="font-size:13px;">Améliorer le MVP</strong>
         <p style="margin:2px 0 6px;font-size:11px;color:var(--muted);">
-          ${launched ? `Prix par versement actuel : ${eff} $` : 'Lancez d’abord le MVP pour acheter des paliers'}
+          ${launched ? `Prix par versement actuel : ${money(eff)}` : 'Lancez d’abord le MVP pour acheter des paliers'}
         </p>
       </div>`;
 
@@ -380,7 +457,7 @@ export class Hud {
   }
 
   openMvpModal(): void {
-    if (this.gameOverShown || !this.lastState) return;
+    if (this.locked || !this.lastState) return;
     const s = this.lastState;
     const b = this.balance;
     const saas = b.product.mvpSaaS;
@@ -422,27 +499,25 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
-  closeBuildMenu(): void {
-    this.closeOverlay();
-  }
-
   closeOverlay(): void {
     this.zoneMenuZoneId = null;
     this.overlayEl.innerHTML = '';
     this.overlayEl.classList.remove('active');
   }
 
-  sync(s: GameState, aiState?: GameState, selectedEmployeeId: number | null = null): void {
+  /** `floor` : étage regardé par le joueur. */
+  sync(race: Race, floor: number, selectedEmployeeId: number | null): void {
+    const { player: s, rival } = race;
     this.lastState = s;
     this.selectedZoneId = s.employees.find((e) => e.id === selectedEmployeeId)?.assignedZoneId ?? null;
     const b = this.balance;
     const net = netCashPerSec(s, b);
     const rev = revenuePerSec(s, b);
-    const burn = burnRate(s) + marketingCashCostPerSec(s, b) + amenityCashCostPerSec(s, b);
+    const burn = runningCostPerSec(s, b);
 
     // CASH avec indicateur de tendance (net positif/négatif).
     const cashEl = this.value('v-cash');
-    cashEl.textContent = `${Math.floor(s.resources.cash)} $ ${net >= 0 ? '▲' : '▼'}`;
+    cashEl.textContent = `${money(Math.floor(s.resources.cash))} ${net >= 0 ? '▲' : '▼'}`;
     cashEl.className = `value ${net >= 0 ? 'good' : 'bad'}`;
 
     // TECH avec indication MVP.
@@ -471,30 +546,32 @@ export class Hud {
 
     this.syncMorale(s);
     for (; this.departuresSeen < s.departures.length; this.departuresSeen++) {
-      this.announce(s.departures[this.departuresSeen]);
+      this.announce(s.departures[this.departuresSeen], s.office.floors > 1);
     }
 
-    this.value('v-burn').textContent = `${burn.toFixed(0)} $`;
+    const burnEl = this.value('v-burn');
+    burnEl.textContent = `${burn.toFixed(0)} $`;
+    burnEl.title = `Dont ${chargesPerSec(s, b)} $/s de charges pour les étages`;
     this.value('v-rev').textContent = `${rev.toFixed(1)} $`;
     this.value('v-time').textContent = this.formatTime(s.elapsedSec);
 
     // Course — score des deux parties.
     const raceEl = this.value('v-race');
-    if (aiState) {
-      const winning = s.clients.length > aiState.clients.length;
-      const losing = s.clients.length < aiState.clients.length;
-      raceEl.textContent = `TU ${s.clients.length} · IA ${aiState.clients.length}`;
-      raceEl.className = `value ${winning ? 'good' : losing ? 'bad' : ''}`;
-    }
+    const lead = s.clients.length - rival.clients.length;
+    raceEl.textContent = `VOUS ${s.clients.length} · LUI ${rival.clients.length}`;
+    raceEl.className = `value ${lead > 0 ? 'good' : lead < 0 ? 'bad' : ''}`;
+    this.value('rival-level').textContent = LEVEL_LABEL[race.level];
+    this.syncIncident(race);
+    this.syncFloors(s, floor);
 
     // Boutons.
-    const blocked = s.paused || s.gameOver;
+    const blocked = s.paused || this.locked;
     this.btnRotate.disabled = blocked || this.selectedZoneId === null;
 
     const team = recruits(s);
     const party = teamBuildingCost(s, b);
     const delighted = team.every((e) => moodLevel(moodOf(e, s, b)) >= b.happiness.max);
-    this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${party} $</span>` : ''}`;
+    this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${money(party)}</span>` : ''}`;
     this.btnTeam.disabled = blocked || delighted || s.resources.cash < party;
 
     if (s.flags.mvpLaunched) {
@@ -505,12 +582,19 @@ export class Hud {
       this.btnMvp.disabled = blocked || !canLaunchMvp(s, b);
     }
 
-    if (s.office.level !== 'garage') {
-      this.btnRelocate.innerHTML = 'Bureau ✓';
-      this.btnRelocate.disabled = true;
+    const next = nextFloor(s, b);
+    if (next) {
+      const garage = floorsOwned(s) === 0;
+      const name = garage ? 'Immeuble' : `Étage ${floorsOwned(s) + 1}`;
+      const price = `${money(next.cash)} + ${next.chargesPerSec} $/s`;
+      const terms = s.clients.length < next.clients ? `dès ${plural(next.clients, 'client')}` : price;
+      this.btnExpand.innerHTML = `${name} <span class="cost">${terms}</span>`;
+      this.btnExpand.title = `${garage ? 'Emménager au premier étage' : 'Acheter un étage de plus'} : ${money(next.cash)}, puis ${next.chargesPerSec} $/s de charges.`;
+      this.btnExpand.disabled = blocked || expandBlocker(s, b) !== null;
     } else {
-      this.btnRelocate.innerHTML = `Déménager <span class="cost">${b.offices.relocateCost} $</span>`;
-      this.btnRelocate.disabled = blocked || s.resources.cash < b.offices.relocateCost;
+      this.btnExpand.innerHTML = 'Immeuble complet ✓';
+      this.btnExpand.title = '';
+      this.btnExpand.disabled = true;
     }
 
     // Statut : pause > message flash > rien.
@@ -526,21 +610,57 @@ export class Hud {
       if (salaryTotal > 0) {
         const nextSal = Math.ceil(secondsToNextPayroll(s, b));
         if (nextSal <= nextPay) {
-          this.statusEl.textContent = `Paie dans ${nextSal}s (−${salaryTotal} $) · Clients dans ${nextPay}s (+${s.clients.length * effectiveRevenuePerPayment(s, b)} $)`;
+          this.statusEl.textContent = `Paie dans ${nextSal}s (−${salaryTotal} $) · Clients dans ${nextPay}s (+${money(s.clients.length * effectiveRevenuePerPayment(s, b))})`;
           this.statusEl.style.color = salaryTotal > s.resources.cash ? 'var(--bad)' : 'var(--warn)';
         } else {
-          this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${s.clients.length * effectiveRevenuePerPayment(s, b)} $)`;
+          this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${money(s.clients.length * effectiveRevenuePerPayment(s, b))})`;
           this.statusEl.style.color = 'var(--good)';
         }
       } else {
-        this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${s.clients.length * effectiveRevenuePerPayment(s, b)} $)`;
+        this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${money(s.clients.length * effectiveRevenuePerPayment(s, b))})`;
         this.statusEl.style.color = 'var(--good)';
       }
     } else {
       this.statusEl.textContent = '';
     }
 
-    if (s.gameOver && !this.gameOverShown) this.showGameOver(s);
+    if (s.gameOver && !this.locked) this.showGameOver(s);
+  }
+
+  /** L'ascenseur : étages possédés, celui qu'on regarde, et les postes à pourvoir de chacun. */
+  private syncFloors(s: GameState, current: number): void {
+    const count = floorsOwned(s);
+    const floors = Array.from({ length: count > 1 ? count : 0 }, (_, i) => count - 1 - i);
+    const html = floors
+      .map((floor) => {
+        const vacant = s.zones.filter((z) => z.pos.floor === floor && z.assignedEmployeeId === null && z.buildSecondsRemaining === 0).length;
+        const badge = vacant > 0 ? `<span class="vacant" title="${plural(vacant, 'poste')} à pourvoir">${vacant}</span>` : '';
+        return `<button data-floor="${floor}" class="${floor === current ? 'picked' : ''}" aria-label="Étage ${floor + 1}">${floor + 1}${badge}</button>`;
+      })
+      .join('');
+    if (html === this.shownFloors) return;
+    this.shownFloors = html;
+    this.floorsEl.innerHTML = html;
+  }
+
+  /** Bandeau des imprévus : celui qui vient de tomber, ceux qui durent, celui qui arrive. */
+  private syncIncident({ player: s, incident, lastIncident }: Race): void {
+    const b = this.balance;
+    const lines: string[] = [];
+    if (lastIncident && s.elapsedSec - lastIncident.atSec < OUTCOME_SEC) {
+      lines.push(`<strong>${INCIDENT_LABEL[lastIncident.type]}</strong> ${incidentOutcome(lastIncident)}`);
+    } else {
+      for (const type of ['outage', 'priceWar', 'boom'] as const) {
+        if (s.effects[type] > 0) lines.push(`<strong>${INCIDENT_LABEL[type]}</strong> encore ${Math.ceil(s.effects[type])} s`);
+      }
+    }
+    if (incident.inSec <= b.incidents.noticeSec) {
+      lines.push(`<strong>${INCIDENT_LABEL[incident.type]} dans ${Math.ceil(incident.inSec)} s</strong> ${incidentForecast(incident.type, s, b)}`);
+    }
+    const html = lines.map((line) => `<div>${line}</div>`).join('');
+    if (html === this.shownIncident) return;
+    this.shownIncident = html;
+    this.incidentEl.innerHTML = html;
   }
 
   /** Humeur moyenne des recrues, avec son smiley. */
@@ -554,8 +674,8 @@ export class Hud {
     el.className = `value ${morale !== null && moodLevel(morale) <= 2 ? 'bad' : ''}`;
   }
 
-  showRaceResult(winner: 'player' | 'ai', playerState: GameState, aiState: GameState): void {
-    this.gameOverShown = true;
+  showRaceResult({ winner, level, player, rival }: Race): void {
+    this.locked = true;
     this.closeOverlay();
     const won = winner === 'player';
     const win = this.balance.competition.winClients;
@@ -566,8 +686,7 @@ export class Hud {
           ? `Vous avez atteint ${win} clients avant le concurrent !`
           : `Le concurrent vous a devancé avec ${win} clients.`
         }</p>
-        <p>Vous : ${playerState.clients.length} clients actifs · ${this.formatTime(playerState.elapsedSec)}</p>
-        <p>Concurrent : ${aiState.clients.length} clients actifs</p>
+        <p>Vous : ${plural(player.clients.length, 'client')} · Concurrent : ${plural(rival.clients.length, 'client')}<br>Niveau ${LEVEL_LABEL[level].toLowerCase()} · ${this.formatTime(player.elapsedSec)}</p>
         <div class="options">
           <button id="restart">Rejouer</button>
         </div>
@@ -578,7 +697,7 @@ export class Hud {
   }
 
   private showGameOver(s: GameState): void {
-    this.gameOverShown = true;
+    this.locked = true;
     this.closeOverlay();
     this.overlayEl.innerHTML = `
       <div class="modal gameover">

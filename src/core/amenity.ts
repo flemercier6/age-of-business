@@ -32,6 +32,7 @@ export function spotsThrough(type: AmenityType, pos: GridPos, rotation: AmenityR
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const cells = Array.from({ length: rows * cols }, (_, i) => ({
+        floor: pos.floor,
         row: pos.row - r + Math.floor(i / cols),
         col: pos.col - c + (i % cols),
       }));

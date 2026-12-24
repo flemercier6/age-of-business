@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { BALANCE } from '../config/balance';
 import { applyCommand, type Command } from '../core/commands';
-import { aiDecide } from '../core/aiPlayer';
-import { createInitialState, type GameState } from '../core/gamestate';
-import { tick } from '../core/simulation';
+import type { GameState } from '../core/gamestate';
+import { createRace, stepRace, type Race } from '../core/race';
+import { clearRace, loadRace, saveRace } from '../save';
 import { Hud } from '../ui/Hud';
 import { AmenityRenderer } from './AmenityRenderer';
 import { BoardRenderer } from './BoardRenderer';
@@ -20,11 +20,15 @@ import type { GridPos, OfficeLevel } from '../core/types';
 /** Au-delà, les sprites pré-rendus deviennent flous. */
 const MAX_ZOOM = 3;
 const MIN_ZOOM = 0.5;
+/** Rattrapage maximal quand l'onglet a pris du retard. */
+const MAX_STEPS_PER_FRAME = 10;
+const SAVE_EVERY_MS = 5000;
 
 export class GameScene extends Phaser.Scene {
-  // States
-  private state!: GameState;
-  private aiState!: GameState;
+  /** Partie affichée. Elle n'avance qu'une fois lancée depuis le menu de départ. */
+  private race!: Race;
+  private started = false;
+  private saveTimer = 0;
 
   // Projections
   private projection!: Projection;
@@ -34,13 +38,12 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * Une caméra par usage, chacune limitée à son calque : le zoom et le
-   * déplacement du joueur n'affectent ni le plateau IA ni le banc.
+   * déplacement du joueur n'affectent ni le plateau du concurrent ni le banc.
    */
   private aiCamera!: Phaser.Cameras.Scene2D.Camera;
 
   // Simulation
   private accumulator = 0;
-  private aiDecideTimer = 0;
 
   // Player renderers (left side)
   private board!: BoardRenderer;
@@ -48,16 +51,14 @@ export class GameScene extends Phaser.Scene {
   private amenities!: AmenityRenderer;
   private employeesR!: EmployeeRenderer;
 
-  // AI renderers (right side)
+  // Renderers du concurrent (à droite)
   private aiBoard!: BoardRenderer;
   private aiZones!: ZoneRenderer;
+  private aiAmenities!: AmenityRenderer;
   private aiEmployeesR!: EmployeeRenderer;
 
   private controller!: InputController;
   private hud!: Hud;
-
-  // Race
-  private raceWinner: 'player' | 'ai' | null = null;
 
   // Pan / zoom
   private isPanning = false;
@@ -69,6 +70,8 @@ export class GameScene extends Phaser.Scene {
   private readonly PAN_THRESHOLD = 6 * DPR;
 
   private hoveredTile: GridPos | null = null;
+  /** Étage regardé par le joueur, 0 = le premier (ou le garage). */
+  private floor = 0;
 
   constructor() {
     super('game');
@@ -93,26 +96,27 @@ export class GameScene extends Phaser.Scene {
     const uiLayer = this.add.layer();
     this.setupCameras(playerLayer, aiLayer, uiLayer);
 
-    // --- État joueur + renderers (à gauche) ---
-    this.state = createInitialState(BALANCE);
+    this.race = createRace(BALANCE.competition.defaultLevel, BALANCE);
+
+    // --- Renderers du joueur (à gauche) ---
     this.ensureProjection();
     this.board = new BoardRenderer(this, playerLayer);
     this.zones = new ZoneRenderer(this, playerLayer);
     this.amenities = new AmenityRenderer(this, playerLayer);
     this.employeesR = new EmployeeRenderer(this, playerLayer, uiLayer);
 
-    // --- État IA + renderers (à droite, sans banc) ---
-    this.aiState = createInitialState(BALANCE);
+    // --- Renderers du concurrent (à droite, sans banc) ---
     this.ensureAiProjection();
     this.aiBoard = new BoardRenderer(this, aiLayer);
     this.aiZones = new ZoneRenderer(this, aiLayer);
+    this.aiAmenities = new AmenityRenderer(this, aiLayer);
     this.aiEmployeesR = new EmployeeRenderer(this, aiLayer, null);
 
     // --- HUD & InputController ---
-    this.hud = new Hud((cmd) => this.dispatch(cmd), BALANCE);
+    this.hud = new Hud((cmd) => this.dispatch(cmd), (floor) => this.showFloor(floor), BALANCE);
     this.controller = new InputController(
       this,
-      this.state,
+      () => this.state,
       (cmd) => this.dispatch(cmd),
       this.hud,
       (x, y) => this.pickTile(x, y),
@@ -130,6 +134,29 @@ export class GameScene extends Phaser.Scene {
     this.game.canvas.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
     this.setupCameraInput();
+    this.input.keyboard?.on('keydown-UP', () => this.showFloor(this.floor + 1));
+    this.input.keyboard?.on('keydown-DOWN', () => this.showFloor(this.floor - 1));
+
+    const saved = loadRace();
+    this.hud.openStartMenu(saved, (level) => {
+      this.race = level || !saved ? createRace(level ?? BALANCE.competition.defaultLevel, BALANCE) : saved;
+      this.started = true;
+      saveRace(this.race);
+    });
+    // Fermeture ou rechargement de la page : on garde la partie là où elle en est.
+    window.addEventListener('pagehide', () => this.autosave());
+  }
+
+  private get state(): GameState {
+    return this.race.player;
+  }
+
+  private get aiState(): GameState {
+    return this.race.rival;
+  }
+
+  private autosave(): void {
+    if (this.started && !this.race.winner && !this.state.gameOver) saveRace(this.race);
   }
 
   private setupCameras(
@@ -151,6 +178,13 @@ export class GameScene extends Phaser.Scene {
   private dispatch(cmd: Command): void {
     const res = applyCommand(this.state, cmd, BALANCE);
     if (!res.ok && res.reason) this.hud.flash(res.reason);
+    // Nouvel étage : on y monte tout de suite.
+    if (res.ok && cmd.kind === 'expand') this.showFloor(this.state.office.floors - 1);
+  }
+
+  /** Regarde un étage, parmi ceux qu'on possède. */
+  private showFloor(floor: number): void {
+    this.floor = Phaser.Math.Clamp(floor, 0, this.state.office.floors - 1);
   }
 
   private ensureProjection(): void {
@@ -181,9 +215,11 @@ export class GameScene extends Phaser.Scene {
   /** Point ÉCRAN → case d'un pôle (personnage d'abord, sinon le sol), ou null. */
   private pickTile(screenX: number, screenY: number): GridPos | null {
     const world = this.cameras.main.getWorldPoint(screenX, screenY);
-    const pos =
-      this.employeesR.characterHitTest(this.state, this.projection, world.x, world.y) ??
-      this.projection.screenToTile(world.x, world.y);
+    const { floor } = this;
+    const pos = this.employeesR.characterHitTest(this.state, floor, this.projection, world.x, world.y) ?? {
+      floor,
+      ...this.projection.screenToTile(world.x, world.y),
+    };
     return poleAt(this.state.office, pos) ? pos : null; // rien à faire dans les allées
   }
 
@@ -192,7 +228,7 @@ export class GameScene extends Phaser.Scene {
     this.input.addPointer(2);
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (p.x > PLAYER_W) return; // zone IA — ignorer
+      if (p.x > PLAYER_W) return; // plateau du concurrent — ignorer
       if (p.rightButtonDown()) {
         this.controller.handleRightClick(p.x, p.y);
         return;
@@ -282,58 +318,48 @@ export class GameScene extends Phaser.Scene {
     this.hoveredTile = this.pickTile(ptr.x, ptr.y);
   }
 
+  /** Fait avancer la partie par pas fixes, l'enregistre, et annonce son issue. */
+  private advance(deltaMs: number): void {
+    const { race } = this;
+    if (race.winner || this.state.gameOver) return;
+    const stepMs = BALANCE.simulation.fixedStepMs;
+    this.accumulator = Math.min(this.accumulator + deltaMs, stepMs * MAX_STEPS_PER_FRAME);
+    for (; this.accumulator >= stepMs; this.accumulator -= stepMs) stepRace(race, stepMs / 1000, BALANCE);
+
+    this.saveTimer += deltaMs;
+    if (this.saveTimer >= SAVE_EVERY_MS) {
+      this.saveTimer = 0;
+      this.autosave();
+    }
+    if (race.winner) this.hud.showRaceResult(race);
+    if (race.winner || this.state.gameOver) clearRace();
+  }
+
   override update(_time: number, deltaMs: number): void {
     this.handlePinch();
     this.ensureProjection();
     this.ensureAiProjection();
     this.updateHoveredTile();
 
-    if (this.raceWinner === null && !this.state.paused && !this.state.gameOver) {
-      this.accumulator += deltaMs;
-      this.aiDecideTimer += deltaMs;
-
-      const stepMs = BALANCE.simulation.fixedStepMs;
-      let guard = 0;
-      while (this.accumulator >= stepMs && guard < 10) {
-        tick(this.state, stepMs / 1000, BALANCE);
-        if (!this.aiState.gameOver) tick(this.aiState, stepMs / 1000, BALANCE);
-        this.accumulator -= stepMs;
-        guard++;
-        if (this.state.gameOver) break;
-      }
-
-      // Décision IA à intervalle régulier.
-      const decideMs = BALANCE.competition.ai.decisionIntervalSec * 1000;
-      if (this.aiDecideTimer >= decideMs && !this.aiState.gameOver) {
-        this.aiDecideTimer -= decideMs;
-        aiDecide(this.aiState, BALANCE);
-      }
-    }
-
-    // Vérification de la condition de victoire.
-    const WIN = BALANCE.competition.winClients;
-    if (this.raceWinner === null && !this.state.gameOver) {
-      if (this.state.clients.length >= WIN) {
-        this.raceWinner = 'player';
-        this.hud.showRaceResult('player', this.state, this.aiState);
-      } else if (this.aiState.clients.length >= WIN) {
-        this.raceWinner = 'ai';
-        this.hud.showRaceResult('ai', this.state, this.aiState);
-      }
-    }
+    if (this.started) this.advance(deltaMs);
 
     // Synchronisation des renderers.
     this.controller.forgetDeparted();
     const selected = this.controller.selectedEmployeeId;
     const zoom = this.cameras.main.zoom;
-    this.board.sync(this.state, this.projection, this.hoveredTile, selected);
-    this.zones.sync(this.state, this.projection, zoom, this.hoveredTile, deltaMs);
-    this.amenities.sync(this.state, this.projection, zoom, this.hoveredTile, deltaMs);
-    this.employeesR.sync(this.state, this.projection, zoom, this.hoveredTile, selected, deltaMs);
-    this.hud.sync(this.state, this.aiState, selected);
+    const { floor } = this;
+    this.board.sync(this.state, floor, this.projection, this.hoveredTile, selected, deltaMs);
+    this.zones.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
+    this.amenities.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
+    this.employeesR.sync(this.state, floor, this.projection, zoom, this.hoveredTile, selected, deltaMs);
+    this.hud.sync(this.race, floor, selected);
 
-    this.aiBoard.sync(this.aiState, this.aiProjection, null, null);
-    this.aiZones.sync(this.aiState, this.aiProjection, 1, null, deltaMs);
-    this.aiEmployeesR.sync(this.aiState, this.aiProjection, 1, null, null, deltaMs);
+    // Du concurrent, on voit son dernier étage : sa tour grandit avec lui.
+    const top = this.aiState.office.floors - 1;
+
+    this.aiBoard.sync(this.aiState, top, this.aiProjection, null, null, deltaMs);
+    this.aiZones.sync(this.aiState, top, this.aiProjection, 1, null, deltaMs);
+    this.aiAmenities.sync(this.aiState, top, this.aiProjection, 1, null, deltaMs);
+    this.aiEmployeesR.sync(this.aiState, top, this.aiProjection, 1, null, null, deltaMs);
   }
 }

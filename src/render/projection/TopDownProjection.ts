@@ -1,4 +1,4 @@
-import type { GridPos } from '../../core/types';
+import type { TilePos } from '../../core/types';
 import type { Projection } from './Projection';
 
 /**
@@ -17,21 +17,21 @@ export class TopDownProjection implements Projection {
     public readonly itemWidth: number = tileWidth,
   ) {}
 
-  tileToScreen(pos: GridPos): { x: number; y: number } {
+  tileToScreen(pos: TilePos): { x: number; y: number } {
     return {
       x: this.originX + pos.col * this.tileWidth + this.tileWidth / 2,
       y: this.originY + pos.row * this.tileHeight + this.tileHeight / 2,
     };
   }
 
-  tileTopLeft(pos: GridPos): { x: number; y: number } {
+  tileTopLeft(pos: TilePos): { x: number; y: number } {
     return {
       x: this.originX + pos.col * this.tileWidth,
       y: this.originY + pos.row * this.tileHeight,
     };
   }
 
-  tilePolygon(pos: GridPos): { x: number; y: number }[] {
+  tilePolygon(pos: TilePos): { x: number; y: number }[] {
     const tl = this.tileTopLeft(pos);
     const w = this.tileWidth;
     const h = this.tileHeight;
@@ -43,7 +43,7 @@ export class TopDownProjection implements Projection {
     ];
   }
 
-  screenToTile(x: number, y: number): GridPos {
+  screenToTile(x: number, y: number): TilePos {
     return {
       col: Math.floor((x - this.originX) / this.tileWidth),
       row: Math.floor((y - this.originY) / this.tileHeight),

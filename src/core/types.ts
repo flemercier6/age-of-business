@@ -4,10 +4,15 @@
  * Aucune notion de pixel/écran ici (ni ailleurs dans core/).
  */
 
-/** Position dans la grille : row = ligne, col = colonne. */
-export interface GridPos {
+/** Position au sol : row = ligne, col = colonne. */
+export interface TilePos {
   row: number;
   col: number;
+}
+
+/** Une case de l'entreprise : sa position, et l'étage où elle se trouve (0 = le premier). */
+export interface GridPos extends TilePos {
+  floor: number;
 }
 
 /** Les 3 types de zones de département de la V1. */
@@ -34,13 +39,16 @@ export type AmenityType =
   | 'amphi'
   | 'servers';
 
-/** Niveaux de bureau de la V1. */
+/** Les locaux : le garage, puis un immeuble dont on achète les étages un par un. */
 export type OfficeLevel = 'garage' | 'office';
 
+/** Imprévus qui frappent les deux entreprises en même temps (voir incident.ts). */
+export type IncidentType = 'outage' | 'badBuzz' | 'headhunter' | 'audit' | 'priceWar' | 'boom';
+
 export function posEquals(a: GridPos, b: GridPos): boolean {
-  return a.row === b.row && a.col === b.col;
+  return a.floor === b.floor && a.row === b.row && a.col === b.col;
 }
 
 export function posKey(p: GridPos): string {
-  return `${p.row},${p.col}`;
+  return `${p.floor},${p.row},${p.col}`;
 }

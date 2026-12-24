@@ -93,6 +93,17 @@ html, body {
   border-bottom: 1px solid transparent;
 }
 
+/* Imprévu annoncé, en cours, ou qui vient de tomber */
+#hud-incident:empty { display: none; }
+#hud-incident {
+  padding: 5px 10px 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(69, 52, 24, 0.92);
+  border-bottom: 1px solid var(--warn);
+}
+#hud-incident strong { color: var(--warn); }
+
 .stat {
   display: flex;
   flex-direction: column;
@@ -174,6 +185,11 @@ button .cost { color: var(--muted); float: right; }
 .amenities button { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; font-size: 12px; text-align: left; }
 .amenities small { color: var(--muted); font-size: 11px; }
 
+.start-menu button { display: flex; flex-direction: column; gap: 2px; }
+.start-menu small { color: var(--muted); font-size: 11px; }
+button.picked { border-color: var(--accent); }
+.modal p.note { margin: 10px 0 0; font-size: 11px; }
+
 .zone-eng   { border-left: 4px solid var(--eng); }
 .zone-mkt   { border-left: 4px solid var(--mkt); }
 .zone-sales { border-left: 4px solid var(--sales); }
@@ -201,28 +217,54 @@ button .cost { color: var(--muted); float: right; }
 .win h2 { color: var(--good); }
 
 /* ---- Split-screen side labels ---- */
-#side-labels {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 9;
+/* ---- Ascenseur : les étages de l'immeuble ---- */
+#hud-wrapper > #floors {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 8px;
   pointer-events: none;
-  height: 80px; /* HUD_TOP_H */
-  align-items: flex-end;
+}
+#floors button {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: auto;
+}
+#floors button.picked { background: var(--accent); color: var(--bg); }
+#floors .vacant {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  min-width: 17px;
+  padding: 1px 4px;
+  border-radius: 9px;
+  background: var(--warn);
+  color: var(--bg);
+  font-size: 10px;
+}
+
+#hud-wrapper > #side-labels {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px;
+  pointer-events: none;
 }
 #label-player,
 #label-ai {
-  width: 50%;
-  padding: 0 10px 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(24, 24, 37, 0.78);
   font-size: 9px;
   letter-spacing: 2px;
   text-transform: uppercase;
-  opacity: 0.55;
 }
-#label-player { color: var(--accent); text-align: left; }
-#label-ai     { color: var(--bad);    text-align: right; }
+#label-player { color: var(--accent); }
+#label-ai     { color: var(--bad); }
 
 /* ---- Mobile (≤ 520px) ---- */
 @media (max-width: 520px) {
@@ -231,6 +273,7 @@ button .cost { color: var(--muted); float: right; }
   .stat .value { font-size: 12px; }
 
   #hud-top { padding: 5px 6px; gap: 2px; }
+  #label-ai .who { display: none; }
   /* Quatre boutons sur une ligne, prix en dessous ; l'aide clavier ne sert pas au doigt. */
   #controls { padding: 8px; gap: 6px; flex-wrap: nowrap; align-items: stretch; }
   #controls button { flex: 1 1 0; min-width: 0; font-size: 11px; padding: 6px 4px; text-align: center; }

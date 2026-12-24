@@ -105,11 +105,17 @@ export const SPRITES = {
   desk_sales_1: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   desk_sales_2: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   desk_sales_3: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
+  outside_garage: { ax: 0.50000, ay: 0.53337, size: 6.40000 },
+  outside_office: { ax: 0.50000, ay: 0.44570, size: 10.80000 },
   prop_engineering: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_marketing: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_sales: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   room_garage: { ax: 0.50000, ay: 0.58317, size: 2.56795 },
+  room_loft: { ax: 0.50000, ay: 0.40257, size: 6.01895 },
   room_office: { ax: 0.50000, ay: 0.40257, size: 6.01895 },
+  room_studio: { ax: 0.50000, ay: 0.40257, size: 6.01895 },
+  storey: { ax: 0.50000, ay: 0.42284, size: 7.60000 },
+  storey_ground: { ax: 0.50000, ay: 0.42284, size: 7.60000 },
 } as const;
 
 export type SpriteKey = keyof typeof SPRITES;
@@ -124,6 +130,8 @@ export const SEATS = [
 ] as const;
 
 // Cote d'une case dans chaque bureau ; 1 = l'unite de toutes les tailles ci-dessus.
+export const STOREY = 0.6797; // hauteur d'un etage a l'ecran, en largeurs de case
+
 export const CELL = { garage: 0.8, office: 1.0 } as const;
 
 // Emprise de chaque piece (murs compris) autour du centre de la case (0,0),

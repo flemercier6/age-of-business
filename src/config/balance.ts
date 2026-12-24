@@ -67,7 +67,7 @@ export const BALANCE = {
       /** La zone produit à demi-vitesse. */
       productionMultiplier: 0.5,
       /** Durée moyenne avant son départ, à un bonheur de 3/5 (voir `happiness`). */
-      staySec: 180,
+      staySec: 450,
     },
     manager: {
       cashCost: 400,
@@ -75,7 +75,7 @@ export const BALANCE = {
       salaryPerSec: 0,
       /** Production nominale. */
       productionMultiplier: 1.0,
-      staySec: 480,
+      staySec: 1200,
     },
     headOf: {
       cashCost: 900,
@@ -84,7 +84,7 @@ export const BALANCE = {
       salaryPerSec: 0,
       /** La zone produit au double du rythme nominal. */
       productionMultiplier: 2.0,
-      staySec: 960,
+      staySec: 2400,
     },
   },
 
@@ -99,8 +99,8 @@ export const BALANCE = {
     /** Bonheur à l'embauche. */
     start: 4,
     /** Niveaux perdus par seconde : l'usure au travail, l'ennui sur le banc. */
-    lossPerSecWorking: 1 / 120,
-    lossPerSecOnBench: 1 / 30,
+    lossPerSecWorking: 1 / 300,
+    lossPerSecOnBench: 1 / 75,
     /** Vitesse de départ aux niveaux 1, 2, 3, 4 et 5 (2 = part deux fois plus vite),
      *  progressive entre deux niveaux. */
     leaveSpeed: [4, 2, 1, 0.5, 0.25],
@@ -111,23 +111,24 @@ export const BALANCE = {
   /**
    * Aménagements : posés sur des cases libres d'un pôle, à la place de postes.
    * - `size`       : [rangées, colonnes] occupées, d'un seul tenant dans un pôle ;
-   * - `mood`       : niveaux d'humeur en plus pour toute l'équipe ;
+   * - `mood`       : niveaux d'humeur en plus pour les équipes de l'étage ;
    * - `output`     : part de production en plus, pour ceux que désigne `reach` ;
-   * - `reach`      : 'all' = toute l'entreprise, 'pole' = le pôle qui l'accueille,
-   *                  'engineering' = l'Engineering, seul pôle où il se construit ;
-   * - `unique`     : un seul exemplaire (par pôle quand l'effet s'y limite), sinon autant
-   *                  qu'on veut, dans la limite des cases libres ;
+   * - `reach`      : 'floor' = son étage, 'pole' = le pôle qui l'accueille à cet étage,
+   *                  'engineering' = idem, et il ne se construit qu'en Engineering,
+   *                  'company' = tous les étages ;
+   * - `unique`     : un seul exemplaire là où il a un effet, sinon autant qu'on veut,
+   *                  dans la limite des cases libres ;
    * - `cashPerSec` : coût de fonctionnement, en continu dès la mise en service.
    */
   amenities: {
-    coffee: { cost: 200, cashPerSec: 0, size: [1, 1], mood: 0.4, output: 0, reach: 'all', unique: true },
-    arcade: { cost: 350, cashPerSec: 0, size: [1, 1], mood: 0.5, output: 0, reach: 'all', unique: true },
-    pingPong: { cost: 500, cashPerSec: 0, size: [1, 1], mood: 0.6, output: 0, reach: 'all', unique: true },
-    lounge: { cost: 800, cashPerSec: 0, size: [1, 1], mood: 0.8, output: 0, reach: 'all', unique: true },
-    kitchen: { cost: 1200, cashPerSec: 0, size: [1, 1], mood: 1, output: 0, reach: 'all', unique: true },
+    coffee: { cost: 200, cashPerSec: 0, size: [1, 1], mood: 0.4, output: 0, reach: 'floor', unique: true },
+    arcade: { cost: 350, cashPerSec: 0, size: [1, 1], mood: 0.5, output: 0, reach: 'floor', unique: true },
+    pingPong: { cost: 500, cashPerSec: 0, size: [1, 1], mood: 0.6, output: 0, reach: 'floor', unique: true },
+    lounge: { cost: 800, cashPerSec: 0, size: [1, 1], mood: 0.8, output: 0, reach: 'floor', unique: true },
+    kitchen: { cost: 1200, cashPerSec: 0, size: [1, 1], mood: 1, output: 0, reach: 'floor', unique: true },
     phoneBox: { cost: 400, cashPerSec: 0, size: [1, 1], mood: 0, output: 0.1, reach: 'pole', unique: true },
     meetingRoom: { cost: 900, cashPerSec: 0, size: [1, 2], mood: 0, output: 0.2, reach: 'pole', unique: true },
-    amphi: { cost: 2500, cashPerSec: 0, size: [2, 2], mood: 0, output: 0.25, reach: 'all', unique: true },
+    amphi: { cost: 2500, cashPerSec: 0, size: [2, 2], mood: 0, output: 0.25, reach: 'company', unique: true },
     servers: { cost: 400, cashPerSec: 1, size: [1, 1], mood: 0, output: 0.5, reach: 'engineering', unique: false },
   },
   /** Durée des travaux d'un aménagement, en secondes. */
@@ -191,13 +192,12 @@ export const BALANCE = {
     /** Part de la BRAND qui s'use chaque seconde, avec ou sans Marketing. */
     erosionPerSec: 1 / 60,
     /** Plafond de BRAND. */
-    max: 100,
+    max: 40,
   },
 
   /**
-   * Bureaux (V1 : 2 niveaux). L'ESPACE vient DU BUREAU : c'est le nombre de cases
-   * de ses pôles, chacune prise par un poste ou par un aménagement.
-   * On indexe par niveau ('garage' | 'office') ; relocateCost est à part.
+   * Les locaux. L'ESPACE vient d'eux : c'est le nombre de cases des pôles, chacune
+   * prise par un poste ou par un aménagement.
    *
    * `plan` : une chaîne par rangée, une lettre par case. Chaque case appartient
    * à un pôle et ne reçoit que des postes de ce pôle.
@@ -208,12 +208,24 @@ export const BALANCE = {
   offices: {
     garage: {
       plan: ['SS', 'EM'],
+      floors: [{ cash: 0, chargesPerSec: 0 }],
     },
+    /**
+     * L'immeuble : on l'achète étage par étage, chacun avec les mêmes pôles.
+     * `chargesPerSec` se paie en continu, même quand l'étage est vide.
+     */
     office: {
       plan: ['SSSSS', 'SSSSS', '.....', 'EE.MM', 'EE.MM'],
+      /** Clients actifs à avoir pour quitter le garage. */
+      clientsToMoveIn: 3,
+      floors: [
+        { cash: 4000, chargesPerSec: 3 },
+        { cash: 8000, chargesPerSec: 9 },
+        { cash: 25000, chargesPerSec: 22 },
+        { cash: 60000, chargesPerSec: 38 },
+        { cash: 100000, chargesPerSec: 56 },
+      ],
     },
-    /** Coût CASH du "Déménager" (Garage -> Bureau). Les postes rejoignent leur pôle. */
-    relocateCost: 4000,
   },
 
   /** État initial de la partie. */
@@ -222,28 +234,124 @@ export const BALANCE = {
     cofounders: 2,
   },
 
-  /** Course contre l'IA. */
+  /**
+   * Imprévus : ils frappent les deux entreprises en même temps, et font d'autant plus
+   * mal qu'on a négligé un domaine. Ils sont annoncés, le temps de s'y préparer.
+   */
+  incidents: {
+    /** Premier imprévu, puis écart au hasard entre deux (secondes). */
+    firstSec: 300,
+    everySec: [150, 270],
+    noticeSec: 30,
+    /** Panne : plus de ventes ni de versements. Durée divisée par (1 + Engineering occupés). */
+    outage: { durationSec: 90 },
+    /** Bad buzz : part des clients qui partent, réduite jusqu'à zéro à ce niveau de BRAND. */
+    badBuzz: { clientsLost: 0.3, brandShield: 40 },
+    /** Chasseur de têtes : chance de partir de chaque recrue sous cette humeur. */
+    headhunter: { belowMood: 3, leaveChance: 0.5 },
+    /** Contrôle fiscal : part du CASH qui dort en caisse. */
+    audit: { cashShare: 0.2 },
+    /** Guerre des prix : baisse des versements, moins forte à chaque palier du MVP. */
+    priceWar: { durationSec: 90, cut: 0.4, cutPerUpgrade: 0.1 },
+    /** Engouement pour le secteur : les Sales vont plus vite. */
+    boom: { durationSec: 60, salesBonus: 0.5 },
+  },
+
+  /** Course contre le concurrent. */
   competition: {
     /** Premier à atteindre ce nombre de clients actifs simultanément gagne. */
-    winClients: 20,
-    /** Concurrent (IA) — il joue avec les mêmes règles et le même CASH que le joueur. */
-    ai: {
-      /** Temps entre deux décisions (secondes). */
-      decisionIntervalSec: 1,
-      /**
-       * CASH auquel l'IA ne touche jamais : c'est ce qui l'empêche de faire
-       * faillite. C'est aussi le réglage de DIFFICULTÉ — plus la réserve est
-       * grosse, plus l'IA grandit lentement (victoire médiane en simulation :
-       * 300 $ → 10 min 20, 1500 $ → 12 min 30, 3000 $ → 16 min).
-       */
-      cashReserve: 1500,
-      /** Zones Engineering visées ; toutes les autres places vont aux Sales. */
-      engineeringZones: 2,
-      /** Elle offre un team building quand l'humeur moyenne passe sous ce niveau. */
-      teamBuildingBelow: 3,
+    winClients: 200,
+    /** Niveau proposé à la première partie. */
+    defaultLevel: 'normal',
+    /**
+     * Le concurrent, du plus facile au plus coriace. Comme dans Age of Empires II, il
+     * ne triche à AUCUN niveau : mêmes règles, même CASH de départ, mêmes prix. Un
+     * niveau ne change que sa façon de jouer :
+     * - `decisionIntervalSec` : temps de réflexion entre deux actions ;
+     * - `cashReserve`         : CASH qu'il garde de côté, donc investi trop tard ;
+     * - `followsPlayer`       : ne s'agrandit que si le joueur est déjà plus grand que lui ;
+     * - `recruits`            : profil embauché d'ordinaire ;
+     * - `headOfs`             : prend des Head of pour ses Sales dès que sa BRAND suffit ;
+     * - `engineering`, `marketing` : postes visés en tout au garage, puis avec 1, 2... étages ;
+     *                           les autres places vont aux Sales ;
+     * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
+     * - `teamBuildingBelow`   : humeur moyenne sous laquelle il offre un team building
+     *                           (0 = il n'y pense jamais) ;
+     * - `amenities`           : aménagements installés à chaque étage, dans l'ordre.
+     */
+    levels: {
+      veryEasy: {
+        decisionIntervalSec: 20,
+        cashReserve: 4000,
+        followsPlayer: true,
+        recruits: 'manager',
+        headOfs: false,
+        engineering: [1, 1, 2],
+        marketing: [0, 0, 1, 2],
+        upgrades: 2,
+        teamBuildingBelow: 1.5,
+        amenities: [],
+      },
+      easy: {
+        decisionIntervalSec: 10,
+        cashReserve: 3500,
+        followsPlayer: true,
+        recruits: 'manager',
+        headOfs: false,
+        engineering: [1, 1, 2],
+        marketing: [0, 1, 1, 2],
+        upgrades: 2,
+        teamBuildingBelow: 2,
+        amenities: [],
+      },
+      normal: {
+        decisionIntervalSec: 5,
+        cashReserve: 2000,
+        followsPlayer: false,
+        recruits: 'manager',
+        headOfs: false,
+        engineering: [1, 1, 3],
+        marketing: [0, 1, 2],
+        upgrades: 3,
+        teamBuildingBelow: 2.5,
+        amenities: [],
+      },
+      hard: {
+        decisionIntervalSec: 2,
+        cashReserve: 1000,
+        followsPlayer: false,
+        recruits: 'manager',
+        headOfs: false,
+        engineering: [1, 2, 3],
+        marketing: [0, 1, 3, 4, 5],
+        upgrades: 3,
+        teamBuildingBelow: 3,
+        amenities: ['phoneBox'],
+      },
+      veryHard: {
+        decisionIntervalSec: 1,
+        cashReserve: 600,
+        followsPlayer: false,
+        recruits: 'manager',
+        headOfs: true,
+        engineering: [1, 2, 4],
+        marketing: [0, 1, 3, 5, 6],
+        upgrades: 3,
+        teamBuildingBelow: 3,
+        amenities: ['phoneBox'],
+      },
     },
+    /** Une dépense continue (Marketing, serveur) n'est lancée que si le revenu la
+     *  couvre, ou si la caisse peut la payer pendant ce temps (secondes). */
+    runwaySec: 240,
+    /** CASH qu'il garde en plus de quoi tenir une panne : dessous, il coupe son
+     *  Marketing. C'est ce qui l'empêche de faire faillite. */
+    panicCash: 150,
   },
 } as const;
 
 /** Type dérivé de la config — passé explicitement à la logique (testable). */
 export type Balance = typeof BALANCE;
+
+/** Niveau de difficulté choisi par le joueur. */
+export type RivalLevel = keyof Balance['competition']['levels'];

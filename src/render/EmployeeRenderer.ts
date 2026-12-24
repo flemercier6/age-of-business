@@ -4,7 +4,7 @@ import type { GameState } from '../core/gamestate';
 import { BALANCE } from '../config/balance';
 import { expectedStaySec, moodLevel, moodOf, unassignedEmployees } from '../core/selectors';
 import { drawSmiley } from '../ui/smiley';
-import type { GridPos, Rotation, ZoneType } from '../core/types';
+import { posEquals, type GridPos, type Rotation, type ZoneType } from '../core/types';
 import { formatStay } from '../ui/format';
 import { Pill, pillFontSize } from './Pill';
 import type { Projection } from './projection/Projection';
@@ -55,7 +55,7 @@ export class EmployeeRenderer {
   private benchRect: Phaser.Geom.Rectangle | null = null;
   private clockMs = 0;
 
-  /** @param benchLayer calque fixe à l'écran ; null = pas de banc (plateau IA). */
+  /** @param benchLayer calque fixe à l'écran ; null = pas de banc (plateau du concurrent). */
   constructor(
     private scene: Phaser.Scene,
     private layer: Phaser.GameObjects.Layer,
@@ -72,6 +72,7 @@ export class EmployeeRenderer {
 
   sync(
     state: GameState,
+    floor: number,
     proj: Projection,
     zoom: number,
     hoveredTile: GridPos | null,
@@ -79,12 +80,13 @@ export class EmployeeRenderer {
     deltaMs: number,
   ): void {
     if (!state.paused && !state.gameOver) this.clockMs += deltaMs;
-    this.syncSeated(state, proj, zoom, hoveredTile, selectedId, deltaMs);
+    this.syncSeated(state, floor, proj, zoom, hoveredTile, selectedId, deltaMs);
     this.syncBench(state, selectedId);
   }
 
   private syncSeated(
     state: GameState,
+    floor: number,
     proj: Projection,
     zoom: number,
     hoveredTile: GridPos | null,
@@ -97,6 +99,7 @@ export class EmployeeRenderer {
     const seen = new Set<number>();
 
     for (const zone of state.zones) {
+      if (zone.pos.floor !== floor) continue;
       const emp = zone.assignedEmployeeId === null ? undefined : byId.get(zone.assignedEmployeeId);
       if (!emp) continue;
       seen.add(emp.id);
@@ -132,7 +135,7 @@ export class EmployeeRenderer {
       v.img.setAlpha(1 - v.arriving).setDepth(DEPTH.station(d, 'character', zone.rotation));
 
       const selected = emp.id === selectedId;
-      const hovered = hoveredTile?.row === zone.pos.row && hoveredTile?.col === zone.pos.col;
+      const hovered = hoveredTile !== null && posEquals(hoveredTile, zone.pos);
       const mood = emp.isCofounder ? null : moodLevel(moodOf(emp, state, BALANCE));
       const named = allLabels || selected || hovered;
       // Cases trop petites pour les noms : le joueur garde au moins les smileys.
@@ -176,11 +179,11 @@ export class EmployeeRenderer {
    * Case du personnage touché par un point MONDE, ou null. Une tête dépasse sur
    * la case située derrière : sans ce test, cliquer dessus viserait la mauvaise.
    */
-  characterHitTest(state: GameState, proj: Projection, x: number, y: number): GridPos | null {
+  characterHitTest(state: GameState, floor: number, proj: Projection, x: number, y: number): GridPos | null {
     const w = proj.itemWidth;
     let best: GridPos | null = null;
     for (const { pos, assignedEmployeeId, rotation } of state.zones) {
-      if (assignedEmployeeId === null) continue;
+      if (assignedEmployeeId === null || pos.floor !== floor) continue;
       const c = proj.tileToScreen(pos);
       const seat = SEATS[rotation];
       const dx = (x - (c.x + seat.dx * w)) / (w * 0.065);

@@ -34,9 +34,17 @@ export class AmenityRenderer {
     private layer: Phaser.GameObjects.Layer,
   ) {}
 
-  sync(state: GameState, proj: Projection, zoom: number, hoveredTile: GridPos | null, deltaMs: number): void {
+  sync(
+    state: GameState,
+    floor: number,
+    proj: Projection,
+    zoom: number,
+    hoveredTile: GridPos | null,
+    deltaMs: number,
+  ): void {
     const seen = new Set<number>();
     for (const amenity of state.amenities) {
+      if (amenity.cells[0].floor !== floor) continue;
       seen.add(amenity.id);
       let view = this.views.get(amenity.id);
       if (!view) {
@@ -101,7 +109,8 @@ export class AmenityRenderer {
     });
 
     const pole = amenityPole(state, amenity);
-    const local = pole !== null && BALANCE.amenities[type].reach !== 'all';
+    const { reach } = BALANCE.amenities[type];
+    const local = pole !== null && (reach === 'pole' || reach === 'engineering');
     const dot = local ? ZONE_DOT[pole] : COLORS.sharedDot;
     v.pill.setVisible(hovered);
     if (hovered) {

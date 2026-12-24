@@ -5,3 +5,6 @@ export function formatStay(sec: number): string {
 
 /** « 1 case », « 3 cases ». */
 export const plural = (n: number, word: string): string => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+/** Montant arrondi, milliers séparés : « 25 000 $ ». */
+export const money = (amount: number): string => `${Math.round(amount).toLocaleString('fr-FR')} $`;

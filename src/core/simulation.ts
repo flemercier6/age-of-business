@@ -1,9 +1,11 @@
 import type { Balance } from '../config/balance';
 import { createClient } from './client';
-import type { GameState } from './gamestate';
+import type { Employee } from './employee';
+import type { GameState, LastingIncident } from './gamestate';
 import {
   amenityCashCostPerSec,
   brandSalesMultiplier,
+  chargesPerSec,
   effectiveRevenuePerPayment,
   expectedStaySec,
   moodOf,
@@ -21,6 +23,8 @@ export function tick(s: GameState, dt: number, b: Balance): void {
 
   const r = s.resources;
   let clientAccrualThisTick = 0;
+  const down = s.effects.outage > 0; // panne : ni ventes, ni versements
+  const demand = s.effects.boom > 0 ? 1 + b.incidents.boom.salesBonus : 1;
 
   // 1) Construction des zones en cours, puis production.
   for (const zone of s.zones) {
@@ -31,7 +35,7 @@ export function tick(s: GameState, dt: number, b: Balance): void {
     if (zone.assignedEmployeeId === null) continue;
 
     const emp = s.employees.find((e) => e.id === zone.assignedEmployeeId);
-    const prodMult = (emp?.productionMultiplier ?? 1) * poleOutput(s, zone.type, b);
+    const prodMult = (emp?.productionMultiplier ?? 1) * poleOutput(s, zone.type, zone.pos.floor, b);
 
     switch (zone.type) {
       case 'engineering': {
@@ -45,9 +49,9 @@ export function tick(s: GameState, dt: number, b: Balance): void {
       }
       case 'sales': {
         // Sales n'acquiert des clients qu'après le lancement du MVP.
-        if (!s.flags.mvpLaunched) break;
+        if (!s.flags.mvpLaunched || down) break;
         clientAccrualThisTick +=
-          b.zones.sales.baseClientsPerSec * prodMult * brandSalesMultiplier(s, b) * dt;
+          b.zones.sales.baseClientsPerSec * prodMult * brandSalesMultiplier(s, b) * demand * dt;
         break;
       }
     }
@@ -70,7 +74,7 @@ export function tick(s: GameState, dt: number, b: Balance): void {
 
   // 4) Versements périodiques : toutes les billingCycleSec, chaque client paie
   //    cashPerPayment, son compteur décroît, et il churn quand il atteint 0.
-  s.billingTimerSec += dt;
+  if (!down) s.billingTimerSec += dt;
   while (s.billingTimerSec >= b.revenue.billingCycleSec) {
     s.billingTimerSec -= b.revenue.billingCycleSec;
     // Le montant intègre les bonus cumulés des paliers d'amélioration MVP.
@@ -90,10 +94,11 @@ export function tick(s: GameState, dt: number, b: Balance): void {
     r.cash -= salaries * b.payroll.cycleSec;
   }
 
-  // 6) Aménagements : fonctionnement et travaux. Puis humeur et départs.
-  r.cash -= amenityCashCostPerSec(s, b) * dt;
+  // 6) Charges des étages. Aménagements : fonctionnement et travaux. Puis humeur et départs.
+  r.cash -= (chargesPerSec(s, b) + amenityCashCostPerSec(s, b)) * dt;
   for (const a of s.amenities) a.buildSecondsRemaining = Math.max(0, a.buildSecondsRemaining - dt);
   updateTeam(s, dt, b);
+  for (const key of Object.keys(s.effects) as LastingIncident[]) s.effects[key] = Math.max(0, s.effects[key] - dt);
 
   // 7) Timer de survie.
   s.elapsedSec += dt;
@@ -112,10 +117,14 @@ function updateTeam(s: GameState, dt: number, b: Balance): void {
   for (const e of recruits(s)) {
     const loss = e.assignedZoneId === null ? h.lossPerSecOnBench : h.lossPerSecWorking;
     e.happiness = Math.max(1, e.happiness - loss * dt);
-    if (Math.random() >= dt / expectedStaySec(e.profile, moodOf(e, s, b), b)) continue;
-    const zone = s.zones.find((z) => z.assignedEmployeeId === e.id);
-    if (zone) zone.assignedEmployeeId = null;
-    s.employees.splice(s.employees.indexOf(e), 1);
-    s.departures.push({ profile: e.profile, zoneType: zone?.type ?? null });
+    if (Math.random() < dt / expectedStaySec(e.profile, moodOf(e, s, b), b)) leave(s, e);
   }
+}
+
+/** Un employé quitte l'entreprise : son poste se libère. */
+export function leave(s: GameState, e: Employee): void {
+  const zone = s.zones.find((z) => z.assignedEmployeeId === e.id);
+  if (zone) zone.assignedEmployeeId = null;
+  s.employees.splice(s.employees.indexOf(e), 1);
+  s.departures.push({ profile: e.profile, zoneType: zone?.type ?? null, floor: zone?.pos.floor ?? null });
 }

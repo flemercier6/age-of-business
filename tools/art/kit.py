@@ -10,6 +10,7 @@ import os
 import random
 
 import bpy
+import bmesh  # fourni par bpy : toujours apres lui
 from mathutils import Euler, Vector
 
 COS30 = math.cos(math.radians(30))
@@ -113,6 +114,7 @@ PALETTE = {
     'cap_g': ('#2b9468', 0.75), 'cap_h': ('#2f86ea', 0.25),
     'rug': ('#e6ddcf', 1.0), 'rug_d': ('#cfc2ae', 1.0),
     'pole_e_d': ('#2d3446', 1.0), 'pole_m_d': ('#5c3a37', 1.0), 'pole_s_d': ('#2f4236', 1.0),
+    'siding': ('#e4dac6', 0.8), 'slate': ('#6d7789', 0.8), 'pane': ('#3b4a60', 0.25), 'mist': ('#aab5c4', 0.9), 'joint': ('#8b857b', 1.0),
     'door': ('#d9d2c4', 0.6), 'slab': ('#4a3324', 0.8), 'slab_c': ('#6f6a63', 0.9),
 }
 
@@ -170,43 +172,45 @@ def _nodes(m):
     return nt, tc
 
 
-def _parquet(m, b):
-    nt, tc = _nodes(m)
-    brick = nt.nodes.new('ShaderNodeTexBrick')
-    brick.offset = 0.37
-    brick.offset_frequency = 2
-    i = brick.inputs
-    i['Color1'].default_value = hexc('#7d5639')
-    i['Color2'].default_value = hexc('#64432d')
-    i['Mortar'].default_value = hexc('#38261b')
-    i['Scale'].default_value = 1
-    i['Mortar Size'].default_value = 0.0035
-    i['Mortar Smooth'].default_value = 0.3
-    i['Bias'].default_value = -0.1
-    i['Brick Width'].default_value = 1.15
-    i['Row Height'].default_value = 0.125
-    nt.links.new(tc.outputs['Object'], i['Vector'])
-    mp = nt.nodes.new('ShaderNodeMapping')
-    mp.inputs['Scale'].default_value = (2.2, 38, 1)
-    nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
-    n = nt.nodes.new('ShaderNodeTexNoise')
-    n.inputs['Scale'].default_value = 1.6
-    n.inputs['Detail'].default_value = 5
-    nt.links.new(mp.outputs[0], n.inputs['Vector'])
-    ramp = nt.nodes.new('ShaderNodeValToRGB')
-    ramp.color_ramp.elements[0].position = 0.3
-    ramp.color_ramp.elements[0].color = (0.72, 0.72, 0.72, 1)
-    ramp.color_ramp.elements[1].position = 0.72
-    ramp.color_ramp.elements[1].color = (1.12, 1.12, 1.12, 1)
-    nt.links.new(n.outputs[0], ramp.inputs[0])
-    mix = nt.nodes.new('ShaderNodeMix')
-    mix.data_type = 'RGBA'
-    mix.blend_type = 'MULTIPLY'
-    mix.inputs['Factor'].default_value = 1
-    nt.links.new(brick.outputs[0], mix.inputs[6])
-    nt.links.new(ramp.outputs[0], mix.inputs[7])
-    nt.links.new(mix.outputs[2], b.inputs['Base Color'])
-    b.inputs['Roughness'].default_value = 0.42
+def _planks(col_a, col_b, joint):
+    def f(m, b):
+        nt, tc = _nodes(m)
+        brick = nt.nodes.new('ShaderNodeTexBrick')
+        brick.offset = 0.37
+        brick.offset_frequency = 2
+        i = brick.inputs
+        i['Color1'].default_value = hexc(col_a)
+        i['Color2'].default_value = hexc(col_b)
+        i['Mortar'].default_value = hexc(joint)
+        i['Scale'].default_value = 1
+        i['Mortar Size'].default_value = 0.0035
+        i['Mortar Smooth'].default_value = 0.3
+        i['Bias'].default_value = -0.1
+        i['Brick Width'].default_value = 1.15
+        i['Row Height'].default_value = 0.125
+        nt.links.new(tc.outputs['Object'], i['Vector'])
+        mp = nt.nodes.new('ShaderNodeMapping')
+        mp.inputs['Scale'].default_value = (2.2, 38, 1)
+        nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
+        n = nt.nodes.new('ShaderNodeTexNoise')
+        n.inputs['Scale'].default_value = 1.6
+        n.inputs['Detail'].default_value = 5
+        nt.links.new(mp.outputs[0], n.inputs['Vector'])
+        ramp = nt.nodes.new('ShaderNodeValToRGB')
+        ramp.color_ramp.elements[0].position = 0.3
+        ramp.color_ramp.elements[0].color = (0.72, 0.72, 0.72, 1)
+        ramp.color_ramp.elements[1].position = 0.72
+        ramp.color_ramp.elements[1].color = (1.12, 1.12, 1.12, 1)
+        nt.links.new(n.outputs[0], ramp.inputs[0])
+        mix = nt.nodes.new('ShaderNodeMix')
+        mix.data_type = 'RGBA'
+        mix.blend_type = 'MULTIPLY'
+        mix.inputs['Factor'].default_value = 1
+        nt.links.new(brick.outputs[0], mix.inputs[6])
+        nt.links.new(ramp.outputs[0], mix.inputs[7])
+        nt.links.new(mix.outputs[2], b.inputs['Base Color'])
+        b.inputs['Roughness'].default_value = 0.42
+    return f
 
 
 def _noise_two(col_a, col_b, scale, rough, detail=6):
@@ -251,13 +255,18 @@ def _bricks(m, b):
 
 
 TEXTURED = {
-    'parquet': _parquet,
+    'parquet': _planks('#7d5639', '#64432d', '#38261b'),
+    'oak': _planks('#a4815c', '#8e6c4a', '#56402c'),
     'bricks': _bricks,
     'concrete': _noise_two('#8f8a82', '#aaa59b', 1.6, 0.75),
     'pole_e': _noise_two('#454f68', '#525d78', 55, 1.0),           # tapis des poles, tons sourds
     'pole_m': _noise_two('#875a56', '#966763', 55, 1.0),
     'pole_s': _noise_two('#4a6252', '#57705e', 55, 1.0),
     'foliage': _noise_two('#3a6338', '#5f9150', 9, 0.5),
+    'grass': _noise_two('#5c7a45', '#72925a', 5, 1.0),             # alentours
+    'asphalt': _noise_two('#3e3d43', '#4a494f', 40, 0.95),
+    'paving': _noise_two('#a39c90', '#b3aca0', 6, 0.9),
+    'paving_d': _noise_two('#7f7a72', '#8d887f', 4, 0.95),
 }
 
 
@@ -280,25 +289,34 @@ def _finish(o, m, bevel=0.0, smooth=False, segs=3):
     return o
 
 
+def _solid(make, loc, rot, size=(1, 1, 1)):
+    """Objet cree sans `bpy.ops`, qui recalcule toute la scene a chaque appel : avec les
+    milliers de pieces des alentours, le temps de creation deviendrait quadratique."""
+    bm = bmesh.new()
+    make(bm)
+    bmesh.ops.scale(bm, vec=size, verts=bm.verts)
+    me = bpy.data.meshes.new('solid')
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new('solid', me)
+    o.location, o.rotation_euler = loc, rot
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
 def box(size, loc, m, rot=(0, 0, 0), bevel=0.008):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
-    o = bpy.context.object
-    o.scale = size
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    o = _solid(lambda bm: bmesh.ops.create_cube(bm, size=1), loc, rot, size)
     return _finish(o, m, min(bevel, min(size) * 0.45))
 
 
 def cyl(r, h, loc, m, rot=(0, 0, 0), bevel=0.004, r2=None, verts=40):
-    if r2 is None:
-        bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=h, location=loc, rotation=rot, vertices=verts)
-    else:
-        bpy.ops.mesh.primitive_cone_add(radius1=r, radius2=r2, depth=h, location=loc, rotation=rot, vertices=verts)
-    return _finish(bpy.context.object, m, bevel)
+    o = _solid(lambda bm: bmesh.ops.create_cone(bm, cap_ends=True, segments=verts, radius1=r, depth=h,
+                                                radius2=r if r2 is None else r2), loc, rot)
+    return _finish(o, m, bevel)
 
 
 def ball(r, loc, m, scale=(1, 1, 1), rot=(0, 0, 0)):
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc, rotation=rot, segments=40, ring_count=24)
-    o = bpy.context.object
+    o = _solid(lambda bm: bmesh.ops.create_uvsphere(bm, u_segments=40, v_segments=24, radius=r), loc, rot)
     o.scale = scale
     return _finish(o, m, smooth=True)
 

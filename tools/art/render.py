@@ -1,7 +1,7 @@
 """
 Genere tous les sprites du plateau dans public/assets + src/render/spriteManifest.ts.
 
-  uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python bpy==4.5.18 pillow
+  uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python bpy==4.5.18 pillow numpy
   .venv/bin/python tools/art/render.py            # tout
   .venv/bin/python tools/art/render.py desk room  # seulement ce qui commence par...
   options : --draft (rapide), --out DIR, --manifest (sans rendu)
@@ -14,10 +14,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import kit  # noqa: E402
 from kit import box, group, render, reset, rod, shadow_catcher, ball, lamp  # noqa: E402
+import outside  # noqa: E402
 import props as P  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
@@ -63,8 +65,14 @@ POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales'}
 # les postes. Exporte dans le manifeste, le jeu espace les postes en consequence.
 CELL = {'garage': .8, 'office': 1.0}
 
+# Largeur de terrain visible autour de chaque piece, en cases
+OUTSIDE = {'garage': 6.4, 'office': 10.8}
+
 # Marges de la piece autour de la grille, hauteur des murs (en cases)
 BACK, FRONT, WALL_H = 0.66, 0.14, 0.96
+
+# D'un plancher au suivant dans l'immeuble (murs et dalle), exporte dans le manifeste
+STOREY = 1.11
 
 
 # ---------------------------------------------------------------- sprites case
@@ -377,6 +385,106 @@ def room_office():
         P.plant(.6, 'white', 15, 24, .095)
 
 
+# Etages de l'immeuble au-dessus du premier : sol, murs, plinthe
+UPPER = {'loft': ('oak', 'linen', 'navy'), 'studio': ('parquet', 'mist', 'cream')}
+
+
+def room_upper(theme):
+    """Un etage plus haut : memes poles, mais de grandes baies vitrees et un autre decor."""
+    floor, wall, plinth = UPPER[theme]
+    loft, K = theme == 'loft', DECOR_K
+    lw, rw = [.5 - 1.1 * i for i in range(5)], [-.5 + 1.1 * i for i in range(5)]      # centres des baies
+    x0, x1, y0, y1 = shell('office', floor, wall, wall, 'slab',
+                           op_l=[(c - .47, c + .47, .13, .84) for c in lw],
+                           op_r=[(c - .47, c + .47, .13, .84) for c in rw])
+    skirting(x0, x1, y0, y1, plinth)
+    for c in lw:
+        with on_left_wall(x0, c, .13):
+            window(.94, .71, 3)
+    for c in rw:
+        with group((c, y1, .13)):
+            window(.94, .71, 3)
+
+    def right(x, d, z=0.0, k=K):
+        return group((x, y1 - d, z), 0, k)
+
+    def left(y, d, z=0.0, k=K):
+        return on_left_wall(x0 + d, y, z, k)
+
+    def lounge(at, c1, c2):
+        """Salon : deux canapes, un tapis, une table basse."""
+        with group((at, y1 - .3, 0)):
+            P.rug(1.4, .5)
+        for dx, c in ((-.36, c1), (.36, c2)):
+            with right(at + dx, .16):
+                P.sofa(1.15, c)
+                P.cushion('cream', (.34 if dx > 0 else -.34, .02, .27), -.2)
+        with right(at, .43, .008):
+            P.round_table(.2, .14)
+            with group((.05, .02, .152)):
+                P.mug('yellow')
+
+    # --- l'angle du fond
+    with group((x0 + .4, y1 - .4, 0)):
+        P.rug(.7, .7)
+        if loft:
+            P.rocket()
+        else:
+            with group((-.16, .1, 0), 0, K):
+                P.arcade_cabinet('coral', '#ffd38a')
+            with group((.06, .1, 0), 0, K):
+                P.arcade_cabinet('navy', '#8fd0ff')
+
+    # --- mur droit
+    pots = ('white', 'coral') if loft else ('coral', 'white')
+    with right(.42 if loft else .2, .09):
+        P.coffee_bar(1.3)
+    lounge(2.0 if loft else 2.9, *(('navy', 'coral') if loft else ('linen', 'sales')))
+    with right(3.05 if loft else 1.35, .085):
+        P.bookshelf(1.0, .4, 13 if loft else 21)
+    with group((3.78, y1 - .3, 0)):
+        P.pole_panel('sales', .92, .4)
+    for i, x in enumerate((-.12, .96, 3.42, 4.4) if loft else (.82, 1.86, 4.4)):
+        with right(x, .12):
+            P.plant((.86, .8, .74)[i % 3], pots[i % 2], 18, 30 + i + 7 * loft, .1)
+
+    # --- mur gauche
+    with group((x0 + .33, -.62, 0)):
+        P.rug(.58, 1.2)
+    with left(-.62, .15):
+        P.sofa(1.7, 'coral' if loft else 'navy')
+        P.cushion('cream', (-.6, .0, .27), .15)
+        P.cushion('yellow', (.6, .0, .27), -.2)
+    with group((x0 + .44, -.6, .008), 0, K):
+        P.round_table(.2, .14)
+    with left(-1.86, .085):
+        P.bookshelf(1.2, .4, 15 if loft else 23)
+    if loft:
+        with left(-2.94, .33):
+            P.ping_pong()
+        with left(-4.14, .085):
+            P.bookshelf(1.0, .4, 16)
+    else:
+        for y in (-2.62, -2.9):
+            with left(y, .13):
+                P.phone_booth()
+        with left(-3.72, .16):
+            P.sofa(1.3, 'coral')
+            P.cushion('cream', (.36, .02, .27), -.2)
+    for i, y in enumerate((.16, -1.36, -2.34, -3.54, -4.5) if loft else (.16, -1.36, -2.34, -3.22, -4.46)):
+        with left(y, .12):
+            P.plant((.84, .76, .8)[i % 3], pots[(i + 1) % 2], 18, 50 + i + 9 * loft, .1)
+
+    # --- allees : le mur de travail de chaque pole, et des plantes entre les ilots
+    with group((.42, -2.42, 0)):
+        P.pole_panel('engineering', 1.3)
+    with group((3.42, -2.42, 0)):
+        P.pole_panel('marketing', 1.3)
+    for i, (x, y) in enumerate(((-.38, -2.4), (1.98, -2.3), (4.24, -2.4), (2.0, -3.4), (2.0, -4.3))):
+        with group((x, y, 0), 0, K):
+            P.plant(.6, pots[i % 2], 16, 70 + i + 11 * loft, .095)
+
+
 # --------------------------------------------------------------------- pilote
 def room_frame(level, width):
     """Cadre la piece dans une texture carree et renvoie (tile_px, cible)."""
@@ -411,6 +519,12 @@ def assets():
                 yield f'char_{p}_{k}_{r}', (lambda p=p, k=k, r=r: char(p, k, r)), 'char'
     yield 'room_garage', room_garage, ('garage',)
     yield 'room_office', room_office, ('office',)
+    for theme in UPPER:
+        yield f'room_{theme}', (lambda t=theme: room_upper(t)), ('office',)
+    yield 'outside_garage', (lambda: outside.suburb(*extent('garage'), WALL_H)), ('garage', OUTSIDE['garage'])
+    yield 'outside_office', (lambda: outside.downtown(*extent('office'), WALL_H)), ('office', OUTSIDE['office'])
+    for name, ground in (('storey_ground', True), ('storey', False)):
+        yield name, (lambda g=ground: outside.storey(*extent('office'), STOREY, g)), ('office', 7.6)
     for level in PLANS:
         yield f'carpet_{level}', (lambda level=level: carpets(level)), (level,)
 
@@ -425,15 +539,28 @@ def framing(kind, draft):
     if kind == 'chair':
         return (*CHARACTER, (.05, .05, .04))
     res = 1024 if draft else 2048
-    return (res, *room_frame(*kind, res))
+    level, *width = kind
+    tile_px, target = room_frame(level, res)
+    return res, res / width[0] if width else tile_px, target            # alentours : meme centre, plus large
 
 
-def export(png, webp):
+def fade_out(im):
+    """Fond les bords de l'image dans le noir du jeu : le decor s'arrete sans coupure."""
+    n = im.width
+    u = (np.arange(n) + .5) / n * 2 - 1
+    d = (u[None, :] ** 4 + u[:, None] ** 4) ** .25
+    t = np.clip((1 - d) / .2, 0, 1)
+    im.putalpha(Image.fromarray((255 * t * t * (3 - 2 * t)).astype('uint8')))
+
+
+def export(png, webp, fade=False):
     """PNG -> WebP, en effacant le voile d'alpha quasi nul du capteur d'ombres."""
     with Image.open(png) as im:
         im = im.convert('RGBA')
         im.putalpha(im.getchannel('A').point([max(0, round((a - 9) * 255 / 246)) for a in range(256)]))
-        im.save(webp, quality=88, method=6, alpha_quality=95)
+        if fade:
+            fade_out(im)
+        im.save(webp, quality=80 if fade else 88, method=6, alpha_quality=95)
     os.remove(png)
 
 
@@ -465,6 +592,7 @@ def write_manifest():
                 '// pour chacune des quatre orientations.\n'
                 f'export const SEATS = [\n{seats}\n] as const;\n\n'
                 '// Cote d\'une case dans chaque bureau ; 1 = l\'unite de toutes les tailles ci-dessus.\n'
+                f'export const STOREY = {STOREY * kit.COS30 / kit.SQRT2:.4f}; // hauteur d\'un etage a l\'ecran, en largeurs de case\n\n'
                 'export const CELL = { ' + ', '.join(f'{k}: {v}' for k, v in CELL.items()) + ' } as const;\n\n'
                 '// Emprise de chaque piece (murs compris) autour du centre de la case (0,0),\n'
                 '// en largeurs de case : sert a la cadrer a l\'ecran.\n'
@@ -491,7 +619,7 @@ def main():
         fn()
         png = os.path.join(out, name + '.png')
         render(png, *framing(kind, draft))
-        export(png, os.path.join(out, name + '.webp'))
+        export(png, os.path.join(out, name + '.webp'), fade=name.startswith('outside'))
         print('>>', name, flush=True)
 
 

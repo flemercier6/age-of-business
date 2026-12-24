@@ -497,6 +497,21 @@ def pole_panel(kind, w=1.4, h=.4):
                 'graphite', bevel=0)
 
 
+def rocket():
+    """La mascotte du siege : une fusee sur son pas de tir."""
+    cyl(.2, .05, (0, 0, .025), 'graphite', bevel=.01)
+    cyl(.15, .03, (0, 0, .062), 'steel', bevel=.006)
+    lathe([(0, .15), (.075, .15), (.115, .27), (.125, .42), (.11, .56), (.075, .68), (.03, .76), (0, .78)], (0, 0, 0), 'white')
+    lathe([(.0765, .677), (.03, .762), (0, .784)], (0, 0, .002), 'coral')
+    for i in range(3):
+        a = i * 2 * math.pi / 3 - .6
+        with group((math.cos(a) * .11, math.sin(a) * .11, 0), a):
+            box((.1, .022, .17), (.035, 0, .2), 'coral', rot=(0, .3, 0), bevel=.008)
+    ball(.036, (.082, -.082, .5), 'sky_b', scale=(1, 1, 1))
+    torus(.037, .009, (.083, -.083, .5), 'navy', rot=(math.pi / 2, 0, math.pi / 4))
+    cyl(.05, .06, (0, 0, .125), 'graphite', r2=.06)
+
+
 def floor_lamp():
     cyl(.07, .014, (0, 0, .007), 'black')
     rod((0, 0, .01), (0, 0, .66), .008, 'black')

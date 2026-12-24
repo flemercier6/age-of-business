@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/gamestate';
-import type { GridPos, Rotation } from '../core/types';
+import { posEquals, type GridPos, type Rotation } from '../core/types';
 import type { Zone } from '../core/zone';
 import { Pill, pillFontSize } from './Pill';
 import { drawProgress } from './progress';
@@ -42,16 +42,24 @@ export class ZoneRenderer {
     private layer: Phaser.GameObjects.Layer,
   ) {}
 
-  sync(state: GameState, proj: Projection, zoom: number, hoveredTile: GridPos | null, deltaMs: number): void {
+  sync(
+    state: GameState,
+    floor: number,
+    proj: Projection,
+    zoom: number,
+    hoveredTile: GridPos | null,
+    deltaMs: number,
+  ): void {
     const seen = new Set<number>();
     for (const zone of state.zones) {
+      if (zone.pos.floor !== floor) continue;
       seen.add(zone.id);
       let view = this.views.get(zone.id);
       if (!view) {
         view = this.createView(zone);
         this.views.set(zone.id, view);
       }
-      const hovered = hoveredTile?.row === zone.pos.row && hoveredTile?.col === zone.pos.col;
+      const hovered = hoveredTile !== null && posEquals(hoveredTile, zone.pos);
       this.syncZone(zone, view, proj, zoom, hovered, deltaMs);
     }
     for (const [id, v] of this.views) {

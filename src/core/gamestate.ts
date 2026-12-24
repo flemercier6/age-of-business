@@ -4,7 +4,7 @@ import type { Client } from './client';
 import { createEmployee, type Employee } from './employee';
 import { createOffice, type Office } from './office';
 import type { Resources } from './resources';
-import type { ZoneType } from './types';
+import type { IncidentType, ZoneType } from './types';
 import type { Zone } from './zone';
 
 export interface Flags {
@@ -15,11 +15,16 @@ export interface Flags {
   mvpUpgradeLevel: number;
 }
 
+/** Imprévus dont l'effet dure un moment. */
+export type LastingIncident = Extract<IncidentType, 'outage' | 'priceWar' | 'boom'>;
+
 /** Trace d'un départ, pour prévenir le joueur. */
 export interface Departure {
   profile: Employee['profile'];
   /** Département quitté, ou null s'il était sur le banc. */
   zoneType: ZoneType | null;
+  /** Étage quitté, ou null s'il était sur le banc. */
+  floor: number | null;
 }
 
 /**
@@ -44,6 +49,8 @@ export interface GameState {
   billingTimerSec: number;
   /** Temps écoulé depuis la dernière pulsation de paie (secondes). */
   payrollTimerSec: number;
+  /** Secondes restantes de chaque imprévu en cours (0 = aucun). */
+  effects: Record<LastingIncident, number>;
   /** Temps de survie écoulé (secondes). */
   elapsedSec: number;
   /** Pause d'observation : la simulation s'arrête, aucun ordre accepté. */
@@ -78,6 +85,7 @@ export function createInitialState(balance: Balance): GameState {
     clientAccrual: 0,
     billingTimerSec: 0,
     payrollTimerSec: 0,
+    effects: { outage: 0, priceWar: 0, boom: 0 },
     elapsedSec: 0,
     paused: false,
     gameOver: false,
