@@ -3,10 +3,13 @@ import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
 import type { GameState } from '../core/gamestate';
 import {
+  brandSalesMultiplier,
   burnRate,
   canLaunchMvp,
   effectiveRevenuePerPayment,
   isBrandDecaying,
+  marketingCashCostPerSec,
+  marketingSalesBonus,
   netCashPerSec,
   population,
   revenuePerSec,
@@ -102,14 +105,15 @@ export class Hud {
     if (this.gameOverShown) return;
     this.buildPos = pos;
     this.buildMenuOpen = true;
-    const z = this.balance.zones;
+    const b = this.balance;
+    const z = b.zones;
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>Construire une zone</h2>
         <p>Case (ligne ${pos.row}, col ${pos.col})</p>
         <div class="options">
           ${this.buildOption('engineering', 'Engineering — produit de la TECH', z.engineering.buildCost)}
-          ${this.buildOption('marketing', 'Marketing — produit de la BRAND (coûte du CASH)', z.marketing.buildCost)}
+          ${this.buildOption('marketing', `Marketing — accélère tous vos Sales (+${Math.round(marketingSalesBonus(b) * 100)} %), coûte ${z.marketing.cashCostPerSec} $/s`, z.marketing.buildCost)}
           ${this.buildOption('sales', 'Sales — acquiert des CLIENTS (requiert le MVP)', z.sales.buildCost)}
           <button id="build-cancel">Annuler</button>
         </div>
@@ -347,7 +351,7 @@ export class Hud {
     const b = this.balance;
     const net = netCashPerSec(s, b);
     const rev = revenuePerSec(s, b);
-    const burn = burnRate(s);
+    const burn = burnRate(s) + marketingCashCostPerSec(s, b);
 
     // CASH avec indicateur de tendance (net positif/négatif).
     const cashEl = this.value('v-cash');
@@ -364,10 +368,11 @@ export class Hud {
       techEl.className = 'value';
     }
 
-    // BRAND avec alerte de decay.
+    // BRAND avec son effet sur les Sales, et une alerte quand plus aucun Marketing ne l'entretient.
     const brandEl = this.value('v-brand');
     const decaying = isBrandDecaying(s);
-    brandEl.textContent = `${s.resources.brand.toFixed(1)}${decaying ? ' ↓' : ''}`;
+    const salesBonus = Math.round((brandSalesMultiplier(s, b) - 1) * 100);
+    brandEl.textContent = `${s.resources.brand.toFixed(1)}${salesBonus > 0 ? ` +${salesBonus} %` : ''}${decaying ? ' ↓' : ''}`;
     brandEl.className = `value ${decaying ? 'warn' : ''}`;
 
     this.value('v-clients').textContent = `${s.clients.length}`;

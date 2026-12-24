@@ -11,9 +11,9 @@ import type { GridPos, ZoneType } from './types';
  *
  * L'IA ne peut pas faire faillite :
  * - chaque achat laisse au moins `cashReserve` en caisse ;
- * - elle n'ouvre pas de Marketing, seule dépense continue du jeu. La BRAND est
- *   consommée par les Sales bien plus vite qu'il n'en produit : il coûterait
- *   5 $/s sans accélérer l'acquisition.
+ * - elle n'ouvre pas de Marketing, seule dépense continue du jeu : sans lui, la
+ *   caisse ne descend jamais sous la réserve. C'est aussi un avantage laissé au
+ *   joueur, qui peut accélérer ses Sales avec la BRAND.
  */
 export function aiDecide(s: GameState, b: Balance): void {
   if (s.gameOver) return;

@@ -1,7 +1,7 @@
 import type { Balance } from '../config/balance';
 import { createClient } from './client';
 import type { GameState } from './gamestate';
-import { effectiveRevenuePerPayment } from './selectors';
+import { brandSalesMultiplier, effectiveRevenuePerPayment } from './selectors';
 
 /**
  * Avance la simulation d'un pas de dt SECONDES.
@@ -12,7 +12,6 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   if (s.gameOver || s.paused) return;
 
   const r = s.resources;
-  let marketingActive = false;
   let clientAccrualThisTick = 0;
 
   // 1) Construction des zones en cours, puis production.
@@ -34,28 +33,21 @@ export function tick(s: GameState, dt: number, b: Balance): void {
       case 'marketing': {
         r.cash -= b.zones.marketing.cashCostPerSec * dt;
         r.brand = Math.min(b.brand.max, r.brand + b.zones.marketing.brandPerSec * prodMult * dt);
-        marketingActive = true;
         break;
       }
       case 'sales': {
         // Sales n'acquiert des clients qu'après le lancement du MVP.
         if (!s.flags.mvpLaunched) break;
-        let multiplier = 1;
-        if (r.brand > 0) {
-          // La Brand accélère l'acquisition MAIS se consomme en le faisant.
-          multiplier = 1 + r.brand * b.zones.sales.brandMultiplierPerBrand;
-          r.brand = Math.max(0, r.brand - b.zones.sales.brandConsumedPerSec * dt);
-        }
-        clientAccrualThisTick += b.zones.sales.baseClientsPerSec * prodMult * multiplier * dt;
+        clientAccrualThisTick +=
+          b.zones.sales.baseClientsPerSec * prodMult * brandSalesMultiplier(s, b) * dt;
         break;
       }
     }
   }
 
-  // 2) Decay de la Brand s'il n'y a aucun marketing actif.
-  if (!marketingActive) {
-    r.brand = Math.max(0, r.brand - b.brand.decayPerSec * dt);
-  }
+  // 2) Usure de la Brand : proportionnelle au stock, donc chaque Marketing la
+  //    stabilise à un niveau donné au lieu de la faire grimper sans fin.
+  r.brand -= r.brand * b.brand.erosionPerSec * dt;
 
   // 3) Acquisition de clients : on accumule la fraction puis on crée des
   //    clients ENTIERS. Chaque nouveau client tire son nombre de versements.

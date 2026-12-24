@@ -96,15 +96,16 @@ export const BALANCE = {
     marketing: {
       buildCost: 350,
       buildTimeSec: 35,
-      brandPerSec: 1 / 8,
+      /** BRAND produite par seconde (se stabilise à brandPerSec / brand.erosionPerSec). */
+      brandPerSec: 1 / 3,
       cashCostPerSec: 5,
     },
     sales: {
       buildCost: 350,
       buildTimeSec: 35,
       baseClientsPerSec: 1 / 30,
-      brandMultiplierPerBrand: 0.04,
-      brandConsumedPerSec: 3,
+      /** Bonus d'acquisition par point de BRAND, pour TOUS les Sales à la fois. */
+      brandMultiplierPerBrand: 0.025,
     },
   },
 
@@ -138,8 +139,8 @@ export const BALANCE = {
 
   /** Réputation (BRAND). */
   brand: {
-    /** BRAND perdue par seconde s'il n'y a AUCUN marketing actif (decay). */
-    decayPerSec: 1.5,
+    /** Part de la BRAND qui s'use chaque seconde, avec ou sans Marketing. */
+    erosionPerSec: 1 / 60,
     /** Plafond de BRAND. */
     max: 100,
   },

@@ -15,6 +15,16 @@ export function marketingCashCostPerSec(s: GameState, b: Balance): number {
   return active.length * b.zones.marketing.cashCostPerSec;
 }
 
+/** Multiplicateur apporté par la BRAND à l'acquisition de tous les Sales (1 = aucun effet). */
+export function brandSalesMultiplier(s: GameState, b: Balance): number {
+  return 1 + s.resources.brand * b.zones.sales.brandMultiplierPerBrand;
+}
+
+/** Bonus d'acquisition apporté par UN Marketing (production ×1), une fois la BRAND stabilisée. */
+export function marketingSalesBonus(b: Balance): number {
+  return (b.zones.marketing.brandPerSec / b.brand.erosionPerSec) * b.zones.sales.brandMultiplierPerBrand;
+}
+
 /** Nombre de clients actifs. */
 export function clientCount(s: GameState): number {
   return s.clients.length;
