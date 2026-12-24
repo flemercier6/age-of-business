@@ -174,6 +174,20 @@ export const BALANCE = {
   competition: {
     /** Premier à atteindre ce nombre de clients actifs simultanément gagne. */
     winClients: 20,
+    /** Concurrent (IA) — il joue avec les mêmes règles et le même CASH que le joueur. */
+    ai: {
+      /** Temps entre deux décisions (secondes). */
+      decisionIntervalSec: 1,
+      /**
+       * CASH auquel l'IA ne touche jamais : c'est ce qui l'empêche de faire
+       * faillite. C'est aussi le réglage de DIFFICULTÉ — plus la réserve est
+       * grosse, plus l'IA grandit lentement (victoire médiane en simulation :
+       * 300 $ → 10 min 30, 1500 $ → 12 min 45, 3000 $ → 15 min 20).
+       */
+      cashReserve: 1500,
+      /** Zones Engineering visées ; toutes les autres places vont aux Sales. */
+      engineeringZones: 2,
+    },
   },
 } as const;
 

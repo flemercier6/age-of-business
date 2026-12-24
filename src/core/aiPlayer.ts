@@ -1,108 +1,86 @@
 import type { Balance } from '../config/balance';
-import { applyCommand } from './commands';
+import { applyCommand, type Command } from './commands';
 import type { GameState } from './gamestate';
-import { population } from './selectors';
-import type { GridPos } from './types';
+import { population, unassignedEmployees, zoneAt } from './selectors';
+import type { GridPos, ZoneType } from './types';
+
+/**
+ * Prend des décisions autonomes pour l'adversaire IA, une action à la fois.
+ * Appelée à intervalle régulier dans la boucle de jeu. Passe par applyCommand()
+ * comme le joueur, sur l'état exclusif de l'IA.
+ *
+ * L'IA ne peut pas faire faillite :
+ * - chaque achat laisse au moins `cashReserve` en caisse ;
+ * - elle n'ouvre pas de Marketing, seule dépense continue du jeu. La BRAND est
+ *   consommée par les Sales bien plus vite qu'il n'en produit : il coûterait
+ *   5 $/s sans accélérer l'acquisition.
+ */
+export function aiDecide(s: GameState, b: Balance): void {
+  if (s.gameOver) return;
+  const cmd = launchProduct(s, b) ?? staffZone(s, b) ?? relocate(s, b) ?? buildZone(s, b);
+  if (cmd) applyCommand(s, cmd, b);
+}
+
+/** Vrai si l'achat laisse la réserve intacte. */
+function canAfford(s: GameState, cost: number, b: Balance): boolean {
+  return s.resources.cash - cost >= b.competition.ai.cashReserve;
+}
+
+/** MVP SaaS dès que possible (30 TECH), puis chaque amélioration (TECH seule). */
+function launchProduct(s: GameState, b: Balance): Command | null {
+  const { mvpSaaS, upgrades } = b.product;
+  if (!s.flags.mvpLaunched) {
+    const ready = s.resources.tech >= mvpSaaS.techCost && canAfford(s, mvpSaaS.cashCost, b);
+    return ready ? { kind: 'launchMvp', mvpType: 'saas' } : null;
+  }
+  const next = upgrades[s.flags.mvpUpgradeLevel];
+  return next && s.resources.tech >= next.techCost ? { kind: 'upgradeMvp' } : null;
+}
+
+/** Occupe la première zone prête : un employé libre, sinon un manager recruté. */
+function staffZone(s: GameState, b: Balance): Command | null {
+  const zone = s.zones.find((z) => z.buildSecondsRemaining === 0 && z.assignedEmployeeId === null);
+  if (!zone) return null;
+  const [free] = unassignedEmployees(s);
+  if (free) return { kind: 'assign', employeeId: free.id, pos: zone.pos };
+  // Pas de stagiaire : il bloquerait une place à demi-rendement jusqu'à la fin.
+  if (population(s) >= s.office.populationCap || !canAfford(s, b.profiles.manager.cashCost, b)) return null;
+  return { kind: 'recruit', profile: 'manager', zoneId: zone.id };
+}
+
+/** Déménage une fois le garage plein et occupé, quand les clients commencent à payer. */
+function relocate(s: GameState, b: Balance): Command | null {
+  const full = population(s) >= s.office.populationCap;
+  const ready = s.office.level === 'garage' && s.flags.mvpLaunched && full;
+  return ready && canAfford(s, b.offices.relocateCost, b) ? { kind: 'relocate' } : null;
+}
+
+/** Construit la prochaine zone, seulement s'il y a de quoi l'occuper ensuite. */
+function buildZone(s: GameState, b: Balance): Command | null {
+  if (s.zones.length >= s.office.populationCap) return null;
+  const pos = nextEmptyCell(s);
+  if (!pos) return null;
+  const zoneType = nextZoneType(s, b);
+  const vacant = s.zones.filter((z) => z.assignedEmployeeId === null).length + 1;
+  const toRecruit = Math.max(0, vacant - unassignedEmployees(s).length);
+  const cost = b.zones[zoneType].buildCost + toRecruit * b.profiles.manager.cashCost;
+  return canAfford(s, cost, b) ? { kind: 'buildZone', pos, zoneType } : null;
+}
+
+/** Engineering d'abord (TECH du MVP), un Sales, le reste de l'Engineering, puis des Sales. */
+function nextZoneType(s: GameState, b: Balance): ZoneType {
+  const count = (type: ZoneType) => s.zones.filter((z) => z.type === type).length;
+  const engineering = count('engineering');
+  if (engineering === 0) return 'engineering';
+  if (count('sales') === 0) return 'sales';
+  return engineering < b.competition.ai.engineeringZones ? 'engineering' : 'sales';
+}
 
 function nextEmptyCell(s: GameState): GridPos | null {
   for (let row = 0; row < s.office.rows; row++) {
     for (let col = 0; col < s.office.cols; col++) {
-      if (!s.zones.find((z) => z.pos.row === row && z.pos.col === col)) {
-        return { row, col };
-      }
+      if (!zoneAt(s, { row, col })) return { row, col };
     }
   }
   return null;
-}
-
-/**
- * Prend des décisions autonomes pour l'adversaire IA.
- * Appelée à intervalle régulier dans la boucle de jeu.
- * Utilise applyCommand() comme le joueur — sur l'état exclusif de l'IA.
- */
-export function aiDecide(s: GameState, b: Balance): void {
-  if (s.gameOver) return;
-
-  const cash = s.resources.cash;
-  const tech = Math.floor(s.resources.tech);
-  const engZones = s.zones.filter((z) => z.type === 'engineering');
-  const salesZones = s.zones.filter((z) => z.type === 'sales');
-  const mktZones = s.zones.filter((z) => z.type === 'marketing');
-
-  // 1. Lancer le MVP SaaS dès que possible (préféré : lancement rapide à 30 TECH).
-  if (!s.flags.mvpLaunched) {
-    if (tech >= b.product.mvpSaaS.techCost && cash >= b.product.mvpSaaS.cashCost) {
-      applyCommand(s, { kind: 'launchMvp', mvpType: 'saas' }, b);
-      return;
-    }
-  }
-
-  // 2. Affecter les employés libres aux zones prêtes.
-  const readyEmpty = s.zones.filter(
-    (z) => z.buildSecondsRemaining === 0 && z.assignedEmployeeId === null,
-  );
-  if (readyEmpty.length > 0) {
-    const freeEmp = s.employees.find((e) => e.assignedZoneId === null);
-    if (freeEmp) {
-      applyCommand(s, { kind: 'assign', employeeId: freeEmp.id, pos: readyEmpty[0].pos }, b);
-      return;
-    }
-    if (population(s) < s.office.populationCap) {
-      const zone = readyEmpty[0];
-      if (cash >= b.profiles.manager.cashCost) {
-        applyCommand(s, { kind: 'recruit', profile: 'manager', zoneId: zone.id }, b);
-        return;
-      }
-      if (cash >= b.profiles.stagiaire.cashCost) {
-        applyCommand(s, { kind: 'recruit', profile: 'stagiaire', zoneId: zone.id }, b);
-        return;
-      }
-    }
-  }
-
-  // 3. Déménager au bureau (accès à 25 zones) dès que le MVP est lancé et le cash suffisant.
-  if (s.office.level === 'garage' && s.flags.mvpLaunched && cash >= b.offices.relocateCost) {
-    applyCommand(s, { kind: 'relocate' }, b);
-    return;
-  }
-
-  // 4. Construire des zones (avec une réserve pour recruter ensuite).
-  const pos = nextEmptyCell(s);
-  if (!pos) return;
-  const buf = b.profiles.stagiaire.cashCost; // 150 $ de réserve minimum
-
-  // Engineering en premier : source de TECH pour le MVP.
-  if (engZones.length === 0 && cash >= b.zones.engineering.buildCost + buf) {
-    applyCommand(s, { kind: 'buildZone', pos, zoneType: 'engineering' }, b);
-    return;
-  }
-
-  // Premier Sales : clients après le MVP.
-  if (salesZones.length === 0 && engZones.length >= 1 && cash >= b.zones.sales.buildCost + buf) {
-    applyCommand(s, { kind: 'buildZone', pos, zoneType: 'sales' }, b);
-    return;
-  }
-
-  // Deuxième Engineering pour accélérer la TECH avant le MVP.
-  if (
-    !s.flags.mvpLaunched &&
-    engZones.length < 2 &&
-    salesZones.length >= 1 &&
-    cash >= b.zones.engineering.buildCost + buf
-  ) {
-    applyCommand(s, { kind: 'buildZone', pos, zoneType: 'engineering' }, b);
-    return;
-  }
-
-  // Marketing (BRAND → multiplicateur Sales) après le MVP.
-  if (s.flags.mvpLaunched && mktZones.length === 0 && cash >= b.zones.marketing.buildCost + buf) {
-    applyCommand(s, { kind: 'buildZone', pos, zoneType: 'marketing' }, b);
-    return;
-  }
-
-  // Plus de Sales pour accélérer l'acquisition de clients.
-  if (s.flags.mvpLaunched && salesZones.length < 10 && cash >= b.zones.sales.buildCost + buf) {
-    applyCommand(s, { kind: 'buildZone', pos, zoneType: 'sales' }, b);
-    return;
-  }
 }

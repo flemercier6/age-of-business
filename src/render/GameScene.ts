@@ -299,9 +299,10 @@ export class GameScene extends Phaser.Scene {
         if (this.state.gameOver) break;
       }
 
-      // Décision IA : une fois par seconde.
-      if (this.aiDecideTimer >= 1000 && !this.aiState.gameOver) {
-        this.aiDecideTimer -= 1000;
+      // Décision IA à intervalle régulier.
+      const decideMs = BALANCE.competition.ai.decisionIntervalSec * 1000;
+      if (this.aiDecideTimer >= decideMs && !this.aiState.gameOver) {
+        this.aiDecideTimer -= decideMs;
         aiDecide(this.aiState, BALANCE);
       }
     }
