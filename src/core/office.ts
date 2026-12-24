@@ -1,9 +1,13 @@
 import type { Balance } from '../config/balance';
 import type { GridPos, OfficeLevel, ZoneType } from './types';
 
+/** Ce qu'on peut poser sur une case : les postes d'un pôle, ou, dans l'espace commun, des aménagements seulement. */
+export type Area = ZoneType | 'common';
+
 /**
- * Les locaux : une grille découpée en PÔLES, identique à chaque étage, et l'ESPACE
- * disponible. (Données pures en floor/row/col — aucune dépendance au rendu.)
+ * Les locaux : une grille découpée en PÔLES et en espace commun, identique à chaque étage.
+ * Le bâtiment, c'est ses murs : tout ce qu'on pose au sol prend de l'ESPACE.
+ * (Données pures en floor/row/col — aucune dépendance au rendu.)
  */
 export interface Office {
   level: OfficeLevel;
@@ -11,38 +15,44 @@ export interface Office {
   floors: number;
   rows: number;
   cols: number;
-  /** Pôle de chaque case d'un étage, [row][col] ; null = allée. */
-  poles: (ZoneType | null)[][];
-  /** ESPACE : cases des pôles, tous étages compris. Chacune accueille un poste ou un aménagement. */
+  /** Destination de chaque case d'un étage, [row][col] ; null = passage (hall d'entrée, allée). */
+  areas: (Area | null)[][];
+  /** ESPACE : cases où l'on peut poser quelque chose, tous étages compris. */
   space: number;
 }
 
-const POLE_OF_LETTER: Record<string, ZoneType> = { E: 'engineering', M: 'marketing', S: 'sales', R: 'hr' };
+const AREA_OF_LETTER: Record<string, Area> = { E: 'engineering', M: 'marketing', S: 'sales', R: 'hr', C: 'common' };
 
 export function createOffice(level: OfficeLevel, balance: Balance): Office {
-  const poles = balance.offices[level].plan.map((line) => [...line].map((letter) => POLE_OF_LETTER[letter] ?? null));
-  return { level, floors: 1, rows: poles.length, cols: poles[0].length, poles, space: cellsPerFloor(poles) };
+  const areas = balance.offices[level].plan.map((line) => [...line].map((letter) => AREA_OF_LETTER[letter] ?? null));
+  return { level, floors: 1, rows: areas.length, cols: areas[0].length, areas, space: cellsPerFloor(areas) };
 }
 
-/** Un étage de plus, avec les mêmes pôles que les autres. */
+/** Un étage de plus, avec le même plan que les autres. */
 export function addFloor(office: Office): void {
   office.floors += 1;
-  office.space += cellsPerFloor(office.poles);
+  office.space += cellsPerFloor(office.areas);
 }
 
-function cellsPerFloor(poles: Office['poles']): number {
-  return poles.flat().filter(Boolean).length;
+function cellsPerFloor(areas: Office['areas']): number {
+  return areas.flat().filter(Boolean).length;
 }
 
-/** Pôle auquel appartient une case, ou null (allée, hors grille, étage pas encore acheté). */
-export function poleAt(office: Office, pos: GridPos): ZoneType | null {
+/** Destination d'une case, ou null (passage, hors grille, étage pas encore acheté). */
+export function areaAt(office: Office, pos: GridPos): Area | null {
   if (pos.floor < 0 || pos.floor >= office.floors) return null;
-  return office.poles[pos.row]?.[pos.col] ?? null;
+  return office.areas[pos.row]?.[pos.col] ?? null;
 }
 
-/** Toutes les cases d'un pôle, étage par étage, du fond vers l'avant. */
-export function poleCells(office: Office, type: ZoneType): GridPos[] {
+/** Pôle auquel appartient une case, ou null (espace commun ou case inutilisable). */
+export function poleAt(office: Office, pos: GridPos): ZoneType | null {
+  const area = areaAt(office, pos);
+  return area === 'common' ? null : area;
+}
+
+/** Toutes les cases d'un pôle ou de l'espace commun, étage par étage, du fond vers l'avant. */
+export function areaCells(office: Office, type: Area): GridPos[] {
   return Array.from({ length: office.floors }, (_, floor) => floor).flatMap((floor) =>
-    office.poles.flatMap((line, row) => line.flatMap((pole, col) => (pole === type ? [{ floor, row, col }] : []))),
+    office.areas.flatMap((line, row) => line.flatMap((area, col) => (area === type ? [{ floor, row, col }] : []))),
   );
 }

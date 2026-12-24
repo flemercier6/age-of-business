@@ -3,7 +3,7 @@ import type { Amenity } from '../core/amenity';
 import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
 import type { Departure, GameState } from '../core/gamestate';
-import { poleAt, poleCells } from '../core/office';
+import { areaAt, areaCells, type Area } from '../core/office';
 import { playbook } from '../core/aiPlayer';
 import type { Race } from '../core/race';
 import {
@@ -15,7 +15,8 @@ import {
   chargesPerSec,
   effectiveRevenuePerPayment,
   expandBlocker,
-  fitsPole,
+  findSpot,
+  fireBlocker,
   floorsOwned,
   hrCoverage,
   isBrandDecaying,
@@ -28,6 +29,8 @@ import {
   nextFloor,
   poleOutput,
   population,
+  promotion,
+  promotionBlocker,
   raiseBlocker,
   raiseCost,
   recruits,
@@ -35,8 +38,10 @@ import {
   runningCostPerSec,
   secondsToNextPayment,
   secondsToNextPayroll,
+  severance,
   shieldOf,
   staffed,
+  suits,
   teamBuildingCost,
   usedSpace,
 } from '../core/selectors';
@@ -48,6 +53,7 @@ import { ATTACK_LABEL, attackOutcome, attackRisk, MEASURE_LABEL, protectionAdvic
 import { formatStay, money, percent, plural } from './format';
 import { INCIDENT_LABEL, incidentForecast, incidentOutcome } from './incidentText';
 import { LEVEL_LABEL, LEVEL_STYLE, LEVELS } from './levelText';
+import { PersonCard, type PersonAction } from './PersonCard';
 import { smileyHtml } from './smiley';
 
 /** Durée d'affichage du bilan d'un imprévu, et d'un coup bas que rien n'annonçait (secondes de jeu). */
@@ -85,11 +91,10 @@ export class Hud {
   private btnProtect!: HTMLButtonElement;
   private btnRotate!: HTMLButtonElement;
 
-  private zoneMenuZoneId: number | null = null;
   /** Poste de l'employé sélectionné, cible du bouton « Pivoter ». */
   private selectedZoneId: number | null = null;
-  /** Recrue sélectionnée que les RH peuvent augmenter : le bouton du team building sert alors à ça. */
-  private raiseId: number | null = null;
+  /** Fiche de la recrue sélectionnée. */
+  private person: PersonCard;
   /** Menu de départ ou écran de fin affiché : le plateau ne répond plus. */
   private locked = false;
 
@@ -99,6 +104,9 @@ export class Hud {
   private departuresSeen = 0;
   /** Dernier moral affiché, pour ne redessiner le smiley que s'il change. */
   private shownMorale = '';
+
+  /** Cases que prendrait l'aménagement survolé dans le menu, à montrer sur le plateau. */
+  preview: GridPos[] = [];
 
   /** Dernier état synchronisé — utilisé par les menus pour vérifier l'affordabilité. */
   private lastState: GameState | null = null;
@@ -160,13 +168,12 @@ export class Hud {
     this.btnProtect = document.getElementById('btn-protect') as HTMLButtonElement;
     this.btnProtect.title = 'Où le concurrent peut vous atteindre, et comment vous protéger.';
 
-    this.btnMvp.addEventListener('click', () => this.openMvpModal());
+    this.btnMvp.addEventListener('click', () => (this.lastState?.flags.mvpLaunched ? this.openUpgrades() : this.openMvpModal()));
     this.btnProtect.addEventListener('click', () => this.openProtections());
     this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
     this.btnExpand.addEventListener('click', () => this.dispatch({ kind: 'expand' }));
-    this.btnTeam.addEventListener('click', () =>
-      this.dispatch(this.raiseId === null ? { kind: 'teamBuilding' } : { kind: 'raise', employeeId: this.raiseId }),
-    );
+    this.btnTeam.addEventListener('click', () => this.dispatch({ kind: 'teamBuilding' }));
+    this.person = new PersonCard(controls, (kind, employeeId) => this.dispatch({ kind, employeeId }));
     this.btnRotate.addEventListener('click', () => {
       if (this.selectedZoneId !== null) this.dispatch({ kind: 'rotate', id: this.selectedZoneId });
     });
@@ -242,27 +249,21 @@ export class Hud {
     return this.overlayEl.classList.contains('active');
   }
 
-  /** Place libre d'un pôle : y installer un poste de ce département, ou un aménagement. */
+  /** Case libre : dans un pôle, un poste de ce département ou un aménagement ; dans l'espace commun, un aménagement. */
   openBuildMenu(pos: GridPos): void {
     const s = this.lastState;
-    const pole = s && poleAt(s.office, pos);
-    if (this.locked || !pole) return;
+    const area = s && areaAt(s.office, pos);
+    if (this.locked || !area) return;
     const b = this.balance;
-    const role: Record<ZoneType, string> = {
-      engineering: 'Produit de la TECH, pour lancer puis améliorer le MVP.',
-      marketing: `Accélère tous vos Sales (+${Math.round(marketingSalesBonus(b) * 100)} %), coûte ${b.zones.marketing.cashCostPerSec}&nbsp;$/s.`,
-      sales: 'Acquiert des CLIENTS, une fois le MVP lancé.',
-      hr: `Un poste suit ${b.zones.hr.recruitsPerDesk} recrues : leur moral s’use ${1 / (1 - b.zones.hr.moodLossCut)} fois moins vite. Les RH remplacent aussi les départs, négocient les augmentations et préparent les BSPCE.<br>Équipe suivie : ${percent(hrCoverage(s, b))}`,
-    };
-    const free = poleCells(s.office, pole).filter((c) => c.floor === pos.floor && !isOccupied(s, c)).length;
-    const boost = Math.round((poleOutput(s, pole, pos.floor, b) - 1) * 100);
+    const free = areaCells(s.office, area).filter((c) => c.floor === pos.floor && !isOccupied(s, c)).length;
+    const boost = area === 'common' ? 0 : Math.round((poleOutput(s, area, pos.floor, b) - 1) * 100);
     this.overlayEl.innerHTML = `
       <div class="modal">
-        <h2>Pôle ${POLE[pole].label}</h2>
-        <p>${role[pole]}<br>Espace libre : ${plural(free, 'case')} dans ce pôle, ${s.office.space - usedSpace(s)} en tout${boost > 0 ? ` · Efficacité +${boost} %` : ''}</p>
+        <h2>${area === 'common' ? 'Espace commun' : `Pôle ${POLE[area].label}`}</h2>
+        <p>${this.areaRole(s, area)}<br>Espace libre : ${plural(free, 'case')} ici, ${s.office.space - usedSpace(s)} en tout${boost > 0 ? ` · Efficacité +${boost} %` : ''}</p>
         <div class="options">
-          <button id="build-ok" class="${POLE[pole].css}">Installer un poste<span class="cost">${b.zones[pole].buildCost} $</span></button>
-          ${this.amenityButtonsHtml(s, pos, pole)}
+          ${area === 'common' ? '' : `<button id="build-ok" class="${POLE[area].css}">Installer un poste<span class="cost">${b.zones[area].buildCost} $</span></button>`}
+          ${this.amenityButtonsHtml(s, pos, area)}
           <button id="build-cancel">Annuler</button>
         </div>
       </div>
@@ -272,8 +273,11 @@ export class Hud {
       this.closeOverlay();
     });
     this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-amenity]').forEach((btn) => {
+      const amenity = btn.dataset.amenity as AmenityType;
+      btn.addEventListener('mouseenter', () => (this.preview = findSpot(s, amenity, pos, b)?.cells ?? []));
+      btn.addEventListener('mouseleave', () => (this.preview = []));
       btn.addEventListener('click', () => {
-        this.dispatch({ kind: 'buildAmenity', pos, amenity: btn.dataset.amenity as AmenityType });
+        this.dispatch({ kind: 'buildAmenity', pos, amenity });
         this.closeOverlay();
       });
     });
@@ -281,19 +285,36 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
+  /** À quoi sert un pôle, ou l'espace commun. */
+  private areaRole(s: GameState, area: Area): string {
+    const { hr, marketing } = this.balance.zones;
+    switch (area) {
+      case 'engineering':
+        return 'Produit de la TECH, pour lancer puis améliorer le MVP.';
+      case 'marketing':
+        return `Accélère tous vos Sales (+${Math.round(marketingSalesBonus(this.balance) * 100)} %), coûte ${marketing.cashCostPerSec}&nbsp;$/s.`;
+      case 'sales':
+        return 'Acquiert des CLIENTS, une fois le MVP lancé.';
+      case 'hr':
+        return `Un poste suit ${hr.recruitsPerDesk} recrues : leur moral s’use ${1 / (1 - hr.moodLossCut)} fois moins vite. Les RH remplacent aussi les départs, préparent les BSPCE, et permettent d’augmenter, de promouvoir ou de licencier.<br>Équipe suivie : ${percent(hrCoverage(s, this.balance))}`;
+      case 'common':
+        return 'À meubler pour toute l’équipe. Pas de bureau ici.';
+    }
+  }
+
   /** Les aménagements au choix, humeur puis efficacité ; ceux qui n'ont pas la place disent pourquoi. */
-  private amenityButtonsHtml(s: GameState, pos: GridPos, pole: ZoneType): string {
+  private amenityButtonsHtml(s: GameState, pos: GridPos, area: Area): string {
     const b = this.balance;
-    const types = (Object.keys(b.amenities) as AmenityType[]).filter((t) => fitsPole(t, pole, b));
+    const types = (Object.keys(b.amenities) as AmenityType[]).filter((t) => suits(t, area, b));
+    const poleLabel = area === 'common' ? '' : POLE[area].label;
     const button = (type: AmenityType): string => {
       const { cost, size } = b.amenities[type];
-      const cells = size[0] * size[1];
       const blocker = amenityBlocker(s, type, pos, b);
       const affordable = s.resources.cash >= cost;
-      const note = blocker && affordable ? blocker : amenityEffect(type, POLE[pole].label, b);
+      const note = blocker && affordable ? blocker : amenityEffect(type, poleLabel, b);
       return `<button data-amenity="${type}" ${blocker ? 'disabled' : ''}>
         <strong>${AMENITY_LABEL[type]}</strong><small>${note}</small>
-        <small>${cost} $ · ${plural(cells, 'case')}</small>
+        <small>${cost} $ · ${size[0] * size[1] > 1 ? `${size.join(' × ')} cases` : '1 case'}</small>
       </button>`;
     };
     const section = (title: string, list: AmenityType[]): string =>
@@ -331,22 +352,11 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
-  /** Ouvre le menu de recrutement / gestion d'une zone cliquée. */
-  openZoneMenu(zone: Zone, occupant: Employee | undefined): void {
-    if (this.locked) return;
-    this.zoneMenuZoneId = zone.id;
+  /** Poste vide : recruter, le pivoter ou le retirer. */
+  openRecruitMenu(zone: Zone): void {
     const s = this.lastState;
+    if (this.locked) return;
     const b = this.balance;
-    const zoneLabel = POLE[zone.type].label;
-
-    if (occupant) {
-      this.renderOccupiedZoneMenu(zone, occupant, zoneLabel);
-    } else {
-      this.renderRecruitMenu(zone, zoneLabel, s, b);
-    }
-  }
-
-  private renderRecruitMenu(zone: Zone, zoneLabel: string, s: GameState | null, b: Balance): void {
     const popFull = s ? population(s) >= s.office.space : false;
     const cash = s?.resources.cash ?? 0;
     const brand = s?.resources.brand ?? 0;
@@ -357,11 +367,9 @@ export class Hud {
     const managerCantAfford = cash < p.manager.cashCost;
     const headOfCantAfford = cash < p.headOf.cashCost || brand < p.headOf.brandCost;
 
-    const upgradeSection = zone.type === 'engineering' ? this.mvpUpgradeSectionHtml(s) : '';
-
     this.overlayEl.innerHTML = `
       <div class="modal">
-        <h2>${zoneLabel} · Recruter</h2>
+        <h2>${POLE[zone.type].label} · Recruter</h2>
         <p>Poste vide — plus le niveau est élevé, plus la recrue reste longtemps :</p>
         <div class="options">
           <button class="profile-stagiaire" data-profile="stagiaire"
@@ -383,8 +391,8 @@ export class Hud {
             <span class="cost">${p.headOf.cashCost} $ + ${p.headOf.brandCost} ◆</span>
           </button>
           ${popFull ? '<p class="warn-inline">Plus de place dans les locaux</p>' : ''}
-          ${upgradeSection}
           <button id="zone-rotate">Pivoter le bureau</button>
+          <button id="zone-remove">Retirer le bureau (libère la case, sans remboursement)</button>
           <button id="zone-cancel">Annuler</button>
         </div>
       </div>
@@ -392,14 +400,14 @@ export class Hud {
 
     this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-profile]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const profile = btn.dataset.profile as EmployeeProfile;
-        if (this.zoneMenuZoneId !== null) {
-          this.dispatch({ kind: 'recruit', profile, zoneId: this.zoneMenuZoneId });
-        }
+        this.dispatch({ kind: 'recruit', profile: btn.dataset.profile as EmployeeProfile, zoneId: zone.id });
         this.closeOverlay();
       });
     });
-    if (zone.type === 'engineering') this.wireMvpUpgradeTiers();
+    document.getElementById('zone-remove')?.addEventListener('click', () => {
+      this.dispatch({ kind: 'removeDesk', zoneId: zone.id });
+      this.closeOverlay();
+    });
     // Le menu reste ouvert : on peut enchaîner plusieurs quarts de tour.
     document.getElementById('zone-rotate')?.addEventListener('click', () => {
       this.dispatch({ kind: 'rotate', id: zone.id });
@@ -408,82 +416,33 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
-  private renderOccupiedZoneMenu(zone: Zone, occupant: Employee, zoneLabel: string): void {
-    const profileLabel = this.profileLabel(occupant.profile);
-    const mult = occupant.productionMultiplier;
-    const upgradeSection = zone.type === 'engineering' ? this.mvpUpgradeSectionHtml(this.lastState) : '';
-
+  /** Paliers du MVP : chacun coûte de la TECH et augmente ce que rapporte chaque versement client. */
+  openUpgrades(): void {
+    const s = this.lastState;
+    if (this.locked || !s) return;
+    const { upgrades } = this.balance.product;
+    const level = s.flags.mvpUpgradeLevel;
+    const tiers = upgrades.map((u, i) => {
+      const status = i < level ? 'Acquis ✓' : i === level ? 'Acheter' : 'Verrouillé';
+      return `<button class="zone-eng" data-tier="${i}" ${i !== level || s.resources.tech < u.techCost ? 'disabled' : ''}>
+        Palier ${i + 1} : ${status} <span class="cost">${u.techCost} TECH · +${u.revenuePerPaymentBonus} $/versement</span>
+      </button>`;
+    });
     this.overlayEl.innerHTML = `
       <div class="modal">
-        <h2>${zoneLabel} · ${profileLabel}</h2>
-        <p>Production ×${mult}${occupant.salaryPerSec > 0 ? ` · Salaire ${occupant.salaryPerSec} $/s` : ''}</p>
-        <div class="options">
-          <button id="zone-free">Libérer l'employé → banc</button>
-          ${upgradeSection}
-          <button id="zone-cancel">Annuler</button>
-        </div>
+        <h2>Améliorer le MVP</h2>
+        <p>Chaque client verse ${money(effectiveRevenuePerPayment(s, this.balance))}, toutes les ${this.balance.revenue.billingCycleSec} s.</p>
+        <div class="options">${tiers.join('')}<button id="upgrades-close">Fermer</button></div>
       </div>
     `;
-    document.getElementById('zone-free')?.addEventListener('click', () => {
-      this.dispatch({ kind: 'unassign', employeeId: occupant.id });
-      this.closeOverlay();
-    });
-    if (zone.type === 'engineering') this.wireMvpUpgradeTiers();
-    document.getElementById('zone-cancel')?.addEventListener('click', () => this.closeOverlay());
-    this.overlayEl.classList.add('active');
-  }
-
-  /**
-   * HTML d'une section "Améliorer le MVP" à injecter dans le menu d'une zone
-   * Engineering (occupée OU vide). Chaque palier coûte de la TECH et ajoute
-   * un bonus cumulatif au revenu par versement client (s'applique au-dessus
-   * du revenu de base du MVP choisi).
-   */
-  private mvpUpgradeSectionHtml(s: GameState | null): string {
-    if (!s) return '';
-    const b = this.balance;
-    const upgrades = b.product.upgrades;
-    const level = s.flags.mvpUpgradeLevel;
-    const launched = s.flags.mvpLaunched;
-    const eff = launched ? effectiveRevenuePerPayment(s, b) : 0;
-
-    const header = `
-      <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:2px;">
-        <strong style="font-size:13px;">Améliorer le MVP</strong>
-        <p style="margin:2px 0 6px;font-size:11px;color:var(--muted);">
-          ${launched ? `Prix par versement actuel : ${money(eff)}` : 'Lancez d’abord le MVP pour acheter des paliers'}
-        </p>
-      </div>`;
-
-    const tiers = upgrades.map((u, i) => {
-      let label: string;
-      let disabled: boolean;
-      if (i < level) {
-        label = `Palier ${i + 1} — Acquis ✓`;
-        disabled = true;
-      } else if (!launched || i > level) {
-        label = `Palier ${i + 1} — ${i > level ? 'Verrouillé' : 'Indisponible'}`;
-        disabled = true;
-      } else {
-        // i === level && launched : palier disponible à l'achat.
-        label = `Palier ${i + 1} — Acheter`;
-        disabled = s.resources.tech < u.techCost;
-      }
-      return `<button class="zone-eng" data-upgrade-tier="${i}" ${disabled ? 'disabled' : ''}>
-        ${label} <span class="cost">${u.techCost} TECH · +${u.revenuePerPaymentBonus} $/versement</span>
-      </button>`;
-    }).join('');
-
-    return header + tiers;
-  }
-
-  private wireMvpUpgradeTiers(): void {
-    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-upgrade-tier]').forEach((btn) => {
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-tier]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.dispatch({ kind: 'upgradeMvp' });
-        this.closeOverlay();
+        this.openUpgrades();
       });
     });
+    document.getElementById('upgrades-close')?.addEventListener('click', () => this.closeOverlay());
+    this.overlayEl.classList.add('active');
   }
 
   openMvpModal(): void {
@@ -565,7 +524,7 @@ export class Hud {
   }
 
   closeOverlay(): void {
-    this.zoneMenuZoneId = null;
+    this.preview = [];
     this.overlayEl.innerHTML = '';
     this.overlayEl.classList.remove('active');
   }
@@ -638,26 +597,19 @@ export class Hud {
     const team = recruits(s);
     const party = teamBuildingCost(s, b);
     const delighted = team.every((e) => moodLevel(moodOf(e, s, b)) >= b.happiness.max);
-    const chosen = staffed(s, 'hr') > 0 ? team.find((e) => e.id === selectedEmployeeId) : undefined;
-    this.raiseId = chosen?.id ?? null;
-    if (chosen) {
-      this.btnTeam.innerHTML = `Augmenter <span class="cost">${money(raiseCost(chosen, b) ?? 0)}</span>`;
-      this.btnTeam.title = `Une prime pour ce ${this.profileLabel(chosen.profile)} : son humeur remonte au maximum.`;
-      this.btnTeam.disabled = blocked || raiseBlocker(s, chosen, b) !== null;
-    } else {
-      this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${money(party)}</span>` : ''}`;
-      this.btnTeam.title = 'Remonte l’humeur de toutes vos recrues : elles restent plus longtemps.';
-      this.btnTeam.disabled = blocked || delighted || s.resources.cash < party;
-    }
+    this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${money(party)}</span>` : ''}`;
+    this.btnTeam.disabled = blocked || delighted || s.resources.cash < party;
+    this.person.sync(this.locked || this.isMenuOpen() ? null : this.personActions(s, team.find((e) => e.id === selectedEmployeeId)), s.paused);
 
     const shields = this.rivalAttacks.map((type) => shieldOf(s, type, b));
     const protection = shields.reduce((sum, shield) => sum + shield, 0) / shields.length;
     this.btnProtect.innerHTML = `Protection <span class="cost">${percent(protection)}</span>`;
     this.btnProtect.disabled = this.locked;
 
+    const upgrade = b.product.upgrades[s.flags.mvpUpgradeLevel];
     if (s.flags.mvpLaunched) {
-      this.btnMvp.innerHTML = 'MVP lancé ✓';
-      this.btnMvp.disabled = true;
+      this.btnMvp.innerHTML = upgrade ? `Améliorer le MVP <span class="cost">${upgrade.techCost} TECH</span>` : 'MVP complet ✓';
+      this.btnMvp.disabled = blocked || !upgrade;
     } else {
       this.btnMvp.innerHTML = 'Lancer le MVP';
       this.btnMvp.disabled = blocked || !canLaunchMvp(s, b);
@@ -706,6 +658,26 @@ export class Hud {
     }
 
     if (s.gameOver && !this.locked) this.showGameOver(s);
+  }
+
+  /** Fiche d'une recrue : qui elle est, et ce que les RH peuvent faire pour elle. */
+  private personActions(s: GameState, e: Employee | undefined): Parameters<PersonCard['sync']>[0] {
+    if (!e) return null;
+    const b = this.balance;
+    const pole = s.zones.find((z) => z.id === e.assignedZoneId)?.type;
+    const next = promotion(e, b);
+    const actions: Record<PersonAction, { label: string; price: string; note: string; blocker: string | null }> = {
+      raise: { label: 'Augmenter', price: money(raiseCost(e, b)), note: 'Son humeur remonte au maximum', blocker: raiseBlocker(s, e, b) },
+      promote: {
+        label: next ? `Promouvoir ${this.profileLabel(next.to)}` : 'Promouvoir',
+        price: next ? `${money(next.cash)}${next.brand > 0 ? ` + ${next.brand} ◆` : ''}` : '',
+        note: 'Produit deux fois plus, ravi, sur la même case',
+        blocker: promotionBlocker(s, e, b),
+      },
+      fire: { label: 'Licencier', price: money(severance(e, b)), note: 'Son bureau part aussi : la case se libère', blocker: fireBlocker(s, e, b) },
+    };
+    const mood = moodLevel(moodOf(e, s, b));
+    return { id: e.id, title: `${this.profileLabel(e.profile)} · ${pole ? POLE[pole].label : 'sans poste'}`, mood, actions };
   }
 
   /** L'ascenseur : étages possédés, celui qu'on regarde, et les postes à pourvoir de chacun. */

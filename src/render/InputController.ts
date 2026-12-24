@@ -9,7 +9,7 @@ import { CANVAS, PLAYER_W } from './theme';
 
 /**
  * Traduit les entrées en Command.
- * - Clic gauche  : sélectionner un employé / ouvrir un menu — jamais d'assignation.
+ * - Clic gauche  : sélectionner un employé (sa fiche s'ouvre) / ouvrir un menu — jamais d'assignation.
  * - Clic droit   : assigner l'employé sélectionné à la zone sous le curseur.
  * - R            : pivoter le poste ou l'aménagement survolé (à défaut, celui de l'employé sélectionné).
  * - ESPACE       : pause.
@@ -137,10 +137,7 @@ export class InputController {
         this.hud.flash(`En construction — encore ${Math.ceil(zone.buildSecondsRemaining)}s`);
         return;
       }
-      const emp = zone.assignedEmployeeId !== null
-        ? this.state.employees.find((e) => e.id === zone.assignedEmployeeId)
-        : undefined;
-      this.hud.openZoneMenu(zone, emp);
+      this.hud.openRecruitMenu(zone);
       return;
     }
 

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/gamestate';
-import { poleAt } from '../core/office';
+import { areaAt } from '../core/office';
 import { amenityAt, zoneAt } from '../core/selectors';
 import { posEquals, type GridPos, type TilePos } from '../core/types';
 import type { Projection } from './projection/Projection';
@@ -16,7 +16,7 @@ const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.
 const FLOOR_ROOMS: SpriteKey[] = ['room_office', 'room_loft', 'room_studio'];
 
 /**
- * Dessine les alentours, la pièce (sol, murs, décor) et les tapis des pôles, images
+ * Dessine les alentours, la pièce (sol, murs, fenêtres, porte) et les tapis des pôles, images
  * pré-rendues, puis les repères des places libres et la surbrillance de la case survolée.
  *
  * Dans l'immeuble on regarde un étage à la fois : la pièce ne bouge pas à l'écran, c'est
@@ -44,13 +44,14 @@ export class BoardRenderer {
     layer.add([this.marks, this.outline]);
   }
 
-  /** `floor` : étage regardé (0 = le premier, ou le garage). */
+  /** `floor` : étage regardé (0 = le premier, ou le garage). `preview` : cases du meuble en cours de choix. */
   sync(
     state: GameState,
     floor: number,
     proj: Projection,
     hoveredTile: GridPos | null,
     selectedId: number | null,
+    preview: GridPos[],
     deltaMs: number,
   ): void {
     const { level } = state.office;
@@ -69,7 +70,7 @@ export class BoardRenderer {
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const pos = { floor, row, col };
-        if (!poleAt(state.office, pos)) continue; // allée
+        if (!areaAt(state.office, pos)) continue; // passage
         const hovered = hoveredTile !== null && posEquals(hoveredTile, pos);
         const zone = zoneAt(state, pos);
         const amenity = zone ? undefined : amenityAt(state, pos);
@@ -84,6 +85,7 @@ export class BoardRenderer {
         }
       }
     }
+    if (preview.length > 0) this.drawOutline(proj, preview, COLORS.sharedDot, 1, 0.45);
   }
 
   /** Façades sous la pièce, de la rue à l'étage regardé. */
@@ -136,8 +138,8 @@ export class BoardRenderer {
     return [p.x, p.y, q.x, q.y];
   }
 
-  /** Contour d'un rectangle de cases. */
-  private drawOutline(proj: Projection, cells: TilePos[], color: number, alpha: number): void {
+  /** Contour d'un rectangle de cases, rempli si `fill` > 0. */
+  private drawOutline(proj: Projection, cells: TilePos[], color: number, alpha: number, fill = 0): void {
     const r = 0.46;
     const rows = cells.map((c) => c.row);
     const cols = cells.map((c) => c.col);
@@ -148,8 +150,9 @@ export class BoardRenderer {
       { row: top, col: right },
       { row: bottom, col: right },
       { row: bottom, col: left },
-    ];
+    ].map((p) => proj.tileToScreen(p));
+    if (fill > 0) this.outline.fillStyle(color, fill).fillPoints(corners, true);
     this.outline.lineStyle(Math.max(2 * DPR, proj.tileWidth * 0.018), color, alpha);
-    this.outline.strokePoints(corners.map((p) => proj.tileToScreen(p)), true, true);
+    this.outline.strokePoints(corners, true, true);
   }
 }

@@ -117,8 +117,8 @@ export const DEPTH = {
   prop: (d: number) => 10 + d * 5,
   station: (d: number, part: StationPart, rotation: Rotation) =>
     11 + d * 5 + STATION_ORDER[facesCamera(rotation) ? 'front' : 'back'][part],
-  /** Devant tout ce qui se trouve sur la diagonale `d` de sa case du fond. */
-  amenity: (d: number) => 14.5 + d * 5,
+  /** `d` = row + col de son centre : devant les postes derrière lui, derrière ceux de devant. */
+  amenity: (d: number) => 12 + d * 5,
   pill: (d: number) => 1000 + d * 2,
 };
 

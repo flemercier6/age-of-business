@@ -1,25 +1,31 @@
 import type { Balance } from '../config/balance';
 import { createAmenity } from './amenity';
+import type { Employee } from './employee';
 import type { GameState } from './gamestate';
-import { addFloor, createOffice, poleAt, poleCells } from './office';
+import { addFloor, areaCells, createOffice, poleAt } from './office';
 import {
   amenityBlocker,
   amenityPole,
   expandBlocker,
   findSpot,
+  fireBlocker,
   isOccupied,
   measureBlocker,
   moodLevel,
   moodOf,
   nextFloor,
+  promotion,
+  promotionBlocker,
   raiseBlocker,
   raiseCost,
   recruitBlocker,
   recruits,
+  severance,
+  suits,
   teamBuildingCost,
   zoneAt,
 } from './selectors';
-import { recruitAt, sit } from './simulation';
+import { closeDesk, dismiss, recruitAt, sit } from './simulation';
 import type { AmenityType, AttackType, EmployeeProfile, GridPos, Rotation } from './types';
 import { createZone } from './zone';
 
@@ -35,6 +41,9 @@ export type Command =
   | { kind: 'recruit'; profile: EmployeeProfile; zoneId: number }
   | { kind: 'teamBuilding' }
   | { kind: 'raise'; employeeId: number }
+  | { kind: 'promote'; employeeId: number }
+  | { kind: 'fire'; employeeId: number }
+  | { kind: 'removeDesk'; zoneId: number }
   | { kind: 'rotate'; id: number }
   | { kind: 'buildAmenity'; pos: GridPos; amenity: AmenityType }
   | { kind: 'removeAmenity'; id: number }
@@ -68,6 +77,12 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return teamBuilding(s, b);
     case 'raise':
       return raise(s, cmd.employeeId, b);
+    case 'promote':
+      return promote(s, cmd.employeeId, b);
+    case 'fire':
+      return fire(s, cmd.employeeId, b);
+    case 'removeDesk':
+      return removeDesk(s, cmd.zoneId);
     case 'rotate':
       return rotate(s, cmd.id, b);
     case 'buildAmenity':
@@ -108,11 +123,11 @@ function buildZone(s: GameState, pos: GridPos, b: Balance): CommandResult {
   return ok();
 }
 
-/** Installe un aménagement qui passe par la case `pos`, à la place de postes. */
+/** Installe un aménagement qui passe par la case `pos`. */
 function buildAmenity(s: GameState, pos: GridPos, type: AmenityType, b: Balance): CommandResult {
   const blocker = amenityBlocker(s, type, pos, b);
   const spot = findSpot(s, type, pos, b);
-  if (blocker || !spot) return fail(blocker ?? 'Aucun pôle ici');
+  if (blocker || !spot) return fail(blocker ?? 'Pas ici');
   s.resources.cash -= b.amenities[type].cost;
   s.amenities.push(createAmenity(s.nextZoneId++, type, spot, b.amenityBuildTimeSec));
   return ok();
@@ -187,12 +202,47 @@ function recruit(s: GameState, profile: EmployeeProfile, zoneId: number, b: Bala
 
 /** Une prime pour une seule recrue, négociée par les RH : elle retrouve tout son enthousiasme. */
 function raise(s: GameState, employeeId: number, b: Balance): CommandResult {
-  const emp = s.employees.find((e) => e.id === employeeId);
-  if (!emp) return fail('Employé introuvable');
-  const blocker = raiseBlocker(s, emp, b);
-  if (blocker) return fail(blocker);
-  s.resources.cash -= raiseCost(emp, b) ?? 0;
-  emp.happiness = b.happiness.max;
+  return manage(s, employeeId, (e) => raiseBlocker(s, e, b), (e) => {
+    s.resources.cash -= raiseCost(e, b);
+    e.happiness = b.happiness.max;
+  });
+}
+
+/** Les RH font monter une recrue expérimentée au niveau suivant, sans qu'elle change de poste. */
+function promote(s: GameState, employeeId: number, b: Balance): CommandResult {
+  return manage(s, employeeId, (e) => promotionBlocker(s, e, b), (e) => {
+    const { to, cash, brand } = promotion(e, b)!;
+    const { salaryPerSec, productionMultiplier } = b.profiles[to];
+    s.resources.cash -= cash;
+    s.resources.brand -= brand;
+    s.promotionSec = b.zones.hr.promotionEverySec;
+    Object.assign(e, { profile: to, salaryPerSec, productionMultiplier, happiness: b.happiness.max, experienceSec: 0 });
+  });
+}
+
+/** Les RH licencient une recrue contre une indemnité : elle part, et sa case se libère. */
+function fire(s: GameState, employeeId: number, b: Balance): CommandResult {
+  return manage(s, employeeId, (e) => fireBlocker(s, e, b), (e) => {
+    s.resources.cash -= severance(e, b);
+    dismiss(s, e);
+  });
+}
+
+/** Décision des RH sur une personne, si rien ne l'empêche. */
+function manage(s: GameState, id: number, blockerOf: (e: Employee) => string | null, act: (e: Employee) => void): CommandResult {
+  const emp = s.employees.find((e) => e.id === id);
+  const blocker = emp ? blockerOf(emp) : 'Employé introuvable';
+  if (!emp || blocker) return fail(blocker ?? '');
+  act(emp);
+  return ok();
+}
+
+/** Retire un poste vide, sans remboursement : la case se libère. */
+function removeDesk(s: GameState, zoneId: number): CommandResult {
+  const zone = s.zones.find((z) => z.id === zoneId);
+  if (!zone) return fail('Poste introuvable');
+  if (zone.assignedEmployeeId !== null) return fail('Poste occupé');
+  closeDesk(s, zone);
   return ok();
 }
 
@@ -243,8 +293,8 @@ function protect(s: GameState, against: AttackType, b: Balance): CommandResult {
   return ok();
 }
 
-/** Chacun rejoint son pôle dans l'immeuble, où tous les pôles sont plus grands : les
- *  aménagements d'abord, du plus grand au plus petit, puis les postes. */
+/** Tout le monde emménage dans l'immeuble. Les aménagements d'abord, du plus grand au plus petit,
+ *  dans leur pôle ou dans l'espace commun ; puis chaque poste dans son pôle. */
 function moveIn(s: GameState, b: Balance): void {
   const { zones } = s;
   const amenities = s.amenities.map((a) => ({ a, pole: amenityPole(s, a) }));
@@ -253,11 +303,11 @@ function moveIn(s: GameState, b: Balance): void {
   s.zones = [];
   s.amenities = [];
   for (const { a, pole } of amenities) {
-    const spots = pole ? poleCells(s.office, pole).map((c) => findSpot(s, a.type, c, b)) : [];
-    s.amenities.push(Object.assign(a, spots.find((x) => x !== null)));
+    const cells = areaCells(s.office, suits(a.type, 'common', b) ? 'common' : pole!);
+    s.amenities.push(Object.assign(a, cells.map((c) => findSpot(s, a.type, c, b)).find((x) => x !== null)));
   }
   for (const zone of zones) {
-    zone.pos = poleCells(s.office, zone.type).find((c) => !isOccupied(s, c)) ?? zone.pos;
+    zone.pos = areaCells(s.office, zone.type).find((c) => !isOccupied(s, c)) ?? zone.pos;
     s.zones.push(zone);
   }
 }

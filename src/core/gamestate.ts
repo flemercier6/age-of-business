@@ -57,6 +57,8 @@ export interface GameState {
   effects: Record<LastingEffect, number>;
   /** Temps passé par les RH à chercher un remplaçant (secondes). */
   hiringSec: number;
+  /** Travail qui reste aux RH avant de pouvoir mener une autre promotion (secondes d'un poste). */
+  promotionSec: number;
   /** Mesures achetées contre les coups bas. */
   measures: AttackType[];
   /** Clients qui viennent d'être détournés vers le concurrent, en attente de transfert. */
@@ -97,6 +99,7 @@ export function createInitialState(balance: Balance): GameState {
     payrollTimerSec: 0,
     effects: { outage: 0, priceWar: 0, boom: 0, brandBid: 0, lawsuit: 0, smear: 0, fakeDemos: 0 },
     hiringSec: 0,
+    promotionSec: 0,
     measures: [],
     divertedClients: [],
     elapsedSec: 0,

@@ -160,6 +160,27 @@ html, body {
   text-align: center;
 }
 
+/* ---- Fiche de la recrue sélectionnée, au-dessus de la barre du bas ---- */
+#person {
+  position: fixed;
+  left: 12px;
+  bottom: 84px;
+  z-index: 10;
+  width: 262px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: rgba(24, 24, 37, 0.94);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#person[hidden] { display: none; }
+#person h2 { margin: 0 0 2px; font-size: 14px; }
+#person button { padding: 6px 9px; }
+#person small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
+#person button.confirm { border-color: var(--bad); color: var(--bad); }
+
 /* ---- Buttons ---- */
 button {
   font-family: inherit;
@@ -306,6 +327,7 @@ button.picked { border-color: var(--accent); }
   #controls .cost { display: block; float: none; }
   #controls .hint { display: none; }
 
+  #person { left: 6px; right: 6px; bottom: 60px; width: auto; }
   #overlay { inset: 80px 0 62px; }
   .modal { padding: 12px 14px; }
   .modal h2 { font-size: 15px; }

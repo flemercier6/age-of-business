@@ -2,7 +2,7 @@ import type { Balance } from '../config/balance';
 import { spotsThrough, type Amenity, type AmenityRotation, type Spot } from './amenity';
 import type { Employee } from './employee';
 import type { GameState, LastingAttack } from './gamestate';
-import { poleAt } from './office';
+import { areaAt, poleAt, type Area } from './office';
 import { posEquals, type AmenityType, type AttackType, type EmployeeProfile, type GridPos, type ZoneType } from './types';
 import type { Zone } from './zone';
 
@@ -111,10 +111,21 @@ export function isOccupied(s: GameState, pos: GridPos): boolean {
   return zoneAt(s, pos) !== undefined || amenityAt(s, pos) !== undefined;
 }
 
+/** Vrai si un aménagement ne sert que le pôle où il se trouve : il doit alors y tenir tout entier. */
+function servesItsPole(type: AmenityType, b: Balance): boolean {
+  return ['pole', 'engineering'].includes(b.amenities[type].reach);
+}
+
+/** Vrai si un aménagement a sa place ici. Ceux qui profitent à tout l'étage se posent partout. */
+export function suits(type: AmenityType, area: Area, b: Balance): boolean {
+  if (!servesItsPole(type, b)) return true;
+  return area !== 'common' && (b.amenities[type].reach === 'pole' || area === 'engineering');
+}
+
 /**
- * Où poser un aménagement en cliquant sur `pos` : le premier emplacement libre,
- * d'un seul tenant dans le pôle de la case, ou null. `moving` : l'aménagement
- * qu'on déplace, dont les cases comptent comme libres.
+ * Où poser un aménagement en cliquant sur `pos` : un emplacement libre d'un seul tenant, de
+ * préférence sans déborder sur la zone voisine, ou null. `moving` : l'aménagement qu'on
+ * déplace, dont les cases comptent comme libres.
  */
 export function findSpot(
   s: GameState,
@@ -124,42 +135,34 @@ export function findSpot(
   rotations: AmenityRotation[] = [0, 1],
   moving?: Amenity,
 ): Spot | null {
-  const pole = poleAt(s.office, pos);
-  if (!pole) return null;
-  const free = (c: GridPos) =>
-    poleAt(s.office, c) === pole && !zoneAt(s, c) && [undefined, moving].includes(amenityAt(s, c));
-  const spots = rotations.flatMap((rotation) => spotsThrough(type, pos, rotation, b));
-  return spots.find((spot) => spot.cells.every(free)) ?? null;
+  const area = areaAt(s.office, pos);
+  if (!area || !suits(type, area, b)) return null;
+  const free = (c: GridPos) => areaAt(s.office, c) !== null && !zoneAt(s, c) && [undefined, moving].includes(amenityAt(s, c));
+  const spots = rotations.flatMap((rotation) => spotsThrough(type, pos, rotation, b)).filter((spot) => spot.cells.every(free));
+  const inside = spots.find((spot) => spot.cells.every((c) => areaAt(s.office, c) === area));
+  return inside ?? (servesItsPole(type, b) ? null : spots[0]) ?? null;
 }
 
 /** Ce qui empêche d'installer un aménagement en cliquant sur `pos`, ou null si c'est possible. */
 export function amenityBlocker(s: GameState, type: AmenityType, pos: GridPos, b: Balance): string | null {
   const cfg = b.amenities[type];
-  const pole = poleAt(s.office, pos);
-  if (!pole || !fitsPole(type, pole, b)) return 'Pas dans ce pôle';
-  const twin = s.amenities.some((a) => a.type === type && serves(s, a, pole, pos.floor, b));
-  if (cfg.unique && twin) return 'Déjà installé';
-  const size = cfg.size[0] * cfg.size[1];
-  if (!findSpot(s, type, pos, b)) return size > 1 ? `Il faut ${size} cases libres` : 'Case déjà occupée';
+  const area = areaAt(s.office, pos);
+  if (!area || !suits(type, area, b)) return 'Pas ici';
+  if (cfg.unique && s.amenities.some((a) => a.type === type && serves(s, a, area, pos.floor, b))) return 'Déjà installé';
+  if (!findSpot(s, type, pos, b)) return cfg.size[0] * cfg.size[1] > 1 ? `Il faut ${cfg.size.join(' × ')} cases libres` : 'Case déjà occupée';
   return s.resources.cash < cfg.cost ? 'CASH insuffisant' : null;
 }
 
-/** Vrai si un aménagement peut se construire dans ce pôle. */
-export function fitsPole(type: AmenityType, pole: ZoneType, b: Balance): boolean {
-  const { reach } = b.amenities[type];
-  return reach !== 'engineering' || pole === 'engineering';
-}
-
-/** Pôle qui accueille un aménagement. */
+/** Pôle qui accueille un aménagement, ou null dans l'espace commun. */
 export function amenityPole(s: GameState, a: Amenity): ZoneType | null {
   return poleAt(s.office, a.cells[0]);
 }
 
-/** Vrai si l'effet d'un aménagement atteint ce pôle, à cet étage. */
-function serves(s: GameState, a: Amenity, pole: ZoneType, floor: number, b: Balance): boolean {
+/** Vrai si l'effet d'un aménagement atteint cet endroit, à cet étage. */
+function serves(s: GameState, a: Amenity, area: Area, floor: number, b: Balance): boolean {
   const { reach } = b.amenities[a.type];
   if (reach === 'company') return true;
-  return a.cells[0].floor === floor && (reach === 'floor' || amenityPole(s, a) === pole);
+  return a.cells[0].floor === floor && (reach === 'floor' || amenityPole(s, a) === area);
 }
 
 /** Production d'un pôle à un étage, 1 = normale : les aménagements en service l'augmentent. */
@@ -219,18 +222,52 @@ export function hrCoverage(s: GameState, b: Balance): number {
   return output === 0 ? 0 : Math.min(1, (output * b.zones.hr.recruitsPerDesk) / Math.max(1, recruits(s).length));
 }
 
-/** Prix d'une augmentation, ou null pour un cofondateur. */
-export function raiseCost(e: Employee, b: Balance): number | null {
-  return e.profile === 'cofounder' ? null : b.profiles[e.profile].cashCost * b.happiness.raise.hiringCostShare;
+/** Prix d'une augmentation. */
+export function raiseCost(e: Employee, b: Balance): number {
+  return hiringCost(e, b) * b.zones.hr.raiseShare;
 }
 
-/** Ce qui empêche d'augmenter un employé, ou null si c'est possible. */
-export function raiseBlocker(s: GameState, e: Employee, b: Balance): string | null {
-  const cost = raiseCost(e, b);
-  if (cost === null) return 'Un cofondateur ne demande rien';
+/** Indemnité de licenciement. */
+export function severance(e: Employee, b: Balance): number {
+  return hiringCost(e, b) * b.zones.hr.severanceShare;
+}
+
+function hiringCost({ profile }: Employee, b: Balance): number {
+  return profile === 'cofounder' ? 0 : b.profiles[profile].cashCost;
+}
+
+/** Prochaine promotion : le niveau visé, son prix et l'expérience qui manque ; null au plus haut. */
+export function promotion(e: Employee, b: Balance): { to: EmployeeProfile; cash: number; brand: number; missingSec: number } | null {
+  if (e.profile !== 'stagiaire' && e.profile !== 'manager') return null;
+  const to = e.profile === 'stagiaire' ? 'manager' : 'headOf';
+  const missingSec = Math.max(0, b.zones.hr.promotionAfterSec[e.profile] - e.experienceSec);
+  const [now, next] = [b.profiles[e.profile], b.profiles[to]];
+  return { to, cash: next.cashCost - now.cashCost, brand: next.brandCost - now.brandCost, missingSec };
+}
+
+/** Augmenter, promouvoir et licencier passent par les RH. Ce qui l'empêche, ou null. */
+function hrBlocker(s: GameState, e: Employee, cost: number): string | null {
+  if (e.profile === 'cofounder') return 'Pas pour un cofondateur';
   if (staffed(s, 'hr') === 0) return 'Il faut une équipe RH';
-  if (moodLevel(e.happiness) >= b.happiness.max) return 'Déjà ravi';
   return s.resources.cash < cost ? 'CASH insuffisant' : null;
+}
+
+export function raiseBlocker(s: GameState, e: Employee, b: Balance): string | null {
+  return hrBlocker(s, e, raiseCost(e, b)) ?? (moodLevel(e.happiness) >= b.happiness.max ? 'Déjà ravi' : null);
+}
+
+export function fireBlocker(s: GameState, e: Employee, b: Balance): string | null {
+  return hrBlocker(s, e, severance(e, b));
+}
+
+export function promotionBlocker(s: GameState, e: Employee, b: Balance): string | null {
+  const next = promotion(e, b);
+  const blocker = hrBlocker(s, e, next?.cash ?? 0);
+  if (blocker) return blocker;
+  if (!next) return 'Déjà au plus haut';
+  if (next.missingSec > 0) return `Encore ${Math.ceil(next.missingSec)} s d’expérience`;
+  if (s.promotionSec > 0) return `RH occupées ${Math.ceil(s.promotionSec / hrOutput(s, b))} s`;
+  return s.resources.brand < next.brand ? 'BRAND insuffisante' : null;
 }
 
 /** Ce qui empêche d'embaucher ce profil, ou null si c'est possible. */

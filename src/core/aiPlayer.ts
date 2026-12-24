@@ -2,7 +2,7 @@ import type { Balance, RivalLevel } from '../config/balance';
 import { applyCommand, type Command } from './commands';
 import type { GameState } from './gamestate';
 import { outageSec } from './incident';
-import { poleCells } from './office';
+import { areaCells } from './office';
 import { attackPrice } from './rivalry';
 import {
   amenityBlocker,
@@ -13,8 +13,11 @@ import {
   netCashPerSec,
   nextFloor,
   population,
+  promotion,
+  promotionBlocker,
   runningCostPerSec,
   shieldOf,
+  suits,
   teamBuildingCost,
   unassignedEmployees,
 } from './selectors';
@@ -30,6 +33,7 @@ export interface Playbook {
   engineering: readonly number[];
   marketing: readonly number[];
   hr: readonly number[];
+  promotes: boolean;
   upgrades: number;
   teamBuildingBelow: number;
   amenities: readonly AmenityType[];
@@ -62,7 +66,7 @@ export function playbook(level: RivalLevel, b: Balance): Playbook {
  * continue (étage, campagne) doit être finançable, et il coupe son Marketing si la
  * caisse fond quand même.
  */
-const RULES: Rule[] = [cutCosts, launchProduct, staffZone, cheerTeam, expand, equip, buildZone];
+const RULES: Rule[] = [cutCosts, launchProduct, staffZone, cheerTeam, promoteSeller, expand, equip, buildZone];
 
 /** Joue une action pour le concurrent. Appelée toutes les `decisionIntervalSec`. */
 export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, b: Balance): void {
@@ -162,6 +166,15 @@ function cheerTeam(x: Situation): Command | null {
   return low && canAfford(x, teamBuildingCost(x.s, x.b)) ? { kind: 'teamBuilding' } : null;
 }
 
+/** Promouvoir un Sales : autant de clients en plus qu'un poste neuf, sans prendre de place. */
+function promoteSeller(x: Situation): Command | null {
+  const { s, b, play } = x;
+  if (!play.promotes) return null;
+  const sellers = s.employees.filter((e) => s.zones.some((z) => z.type === 'sales' && z.assignedEmployeeId === e.id));
+  const ready = sellers.find((e) => !promotionBlocker(s, e, b) && canAfford(x, promotion(e, b)!.cash));
+  return ready ? { kind: 'promote', employeeId: ready.id } : null;
+}
+
 /**
  * Achète un étage quand ses Sales n'ont plus de place et que ses revenus en paient les
  * charges ; un niveau facile attend que le joueur soit plus grand que lui.
@@ -170,20 +183,21 @@ function expand(x: Situation): Command | null {
   const { s, b, play, player } = x;
   const next = nextFloor(s, b);
   if (!next || expandBlocker(s, b)) return null;
-  if (floorsOwned(s) > 0 && poleCells(s.office, 'sales').some((c) => !isOccupied(s, c))) return null;
+  if (floorsOwned(s) > 0 && areaCells(s.office, 'sales').some((c) => !isOccupied(s, c))) return null;
   if (!canAfford(x, next.cash) || netCashPerSec(s, b) < next.chargesPerSec) return null;
   return !play.followsPlayer || floorsOwned(player) > floorsOwned(s) ? { kind: 'expand' } : null;
 }
 
-/** Dans l'immeuble, installe à chaque étage les aménagements prévus, au fond du pôle concerné. */
+/** Dans l'immeuble, installe à chaque étage les aménagements prévus : dans l'espace commun, ou au
+ *  bout du pôle concerné. */
 function equip(x: Situation): Command | null {
   const { s, b, play } = x;
   if (floorsOwned(s) === 0) return null;
   for (const type of play.amenities) {
     const { cost, cashPerSec, reach } = b.amenities[type];
     if (!canAfford(x, cost) || !canSustain(x, cashPerSec)) continue;
-    const cells = poleCells(s.office, reach === 'engineering' ? 'engineering' : 'sales').reverse();
-    const pos = cells.find((c) => !amenityBlocker(s, type, c, b));
+    const area = suits(type, 'common', b) ? 'common' : reach === 'engineering' ? 'engineering' : 'sales';
+    const pos = areaCells(s.office, area).reverse().find((c) => !amenityBlocker(s, type, c, b));
     if (pos) return { kind: 'buildAmenity', pos, amenity: type };
   }
   return null;
@@ -212,7 +226,7 @@ function nextCell({ s, play }: Situation): { type: ZoneType; pos: GridPos } | nu
   if (count('hr') < target(play.hr)) wanted.push('hr');
   wanted.push('sales');
   for (const type of wanted) {
-    const pos = poleCells(s.office, type).find((c) => !isOccupied(s, c));
+    const pos = areaCells(s.office, type).find((c) => !isOccupied(s, c));
     if (pos) return { type, pos };
   }
   return null;

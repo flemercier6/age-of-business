@@ -106,17 +106,14 @@ export const BALANCE = {
     leaveSpeed: [4, 2, 1, 0.5, 0.25],
     /** Team building : remonte le bonheur de toute l'équipe d'un coup. */
     teamBuilding: { costPerEmployee: 100, gain: 2 },
-    /** Augmentation négociée par les RH : une prime, en part du prix d'embauche, et le bonheur
-     *  d'une recrue remonte au maximum. */
-    raise: { hiringCostShare: 0.5 },
   },
 
   /**
-   * Aménagements : posés sur des cases libres d'un pôle, à la place de postes.
-   * - `size`       : [rangées, colonnes] occupées, d'un seul tenant dans un pôle ;
+   * Aménagements : posés sur des cases libres, dans l'espace commun ou à la place de postes.
+   * - `size`       : [rangées, colonnes] occupées, d'un seul tenant ;
    * - `mood`       : niveaux d'humeur en plus pour les équipes de l'étage ;
    * - `output`     : part de production en plus, pour ceux que désigne `reach` ;
-   * - `reach`      : 'floor' = son étage, 'pole' = le pôle qui l'accueille à cet étage,
+   * - `reach`      : 'floor' = son étage, 'pole' = le pôle où il tient tout entier, à cet étage,
    *                  'engineering' = idem, et il ne se construit qu'en Engineering,
    *                  'company' = tous les étages ;
    * - `unique`     : un seul exemplaire là où il a un effet, sinon autant qu'on veut,
@@ -125,13 +122,13 @@ export const BALANCE = {
    */
   amenities: {
     coffee: { cost: 200, cashPerSec: 0, size: [1, 1], mood: 0.4, output: 0, reach: 'floor', unique: true },
-    arcade: { cost: 350, cashPerSec: 0, size: [1, 1], mood: 0.5, output: 0, reach: 'floor', unique: true },
-    pingPong: { cost: 500, cashPerSec: 0, size: [1, 1], mood: 0.6, output: 0, reach: 'floor', unique: true },
-    lounge: { cost: 800, cashPerSec: 0, size: [1, 1], mood: 0.8, output: 0, reach: 'floor', unique: true },
-    kitchen: { cost: 1200, cashPerSec: 0, size: [1, 1], mood: 1, output: 0, reach: 'floor', unique: true },
+    arcade: { cost: 300, cashPerSec: 0, size: [1, 1], mood: 0.5, output: 0, reach: 'floor', unique: true },
+    pingPong: { cost: 350, cashPerSec: 0, size: [1, 2], mood: 0.7, output: 0, reach: 'floor', unique: true },
+    lounge: { cost: 500, cashPerSec: 0, size: [2, 2], mood: 1, output: 0, reach: 'floor', unique: true },
+    kitchen: { cost: 700, cashPerSec: 0, size: [2, 2], mood: 1.3, output: 0, reach: 'floor', unique: true },
     phoneBox: { cost: 400, cashPerSec: 0, size: [1, 1], mood: 0, output: 0.1, reach: 'pole', unique: true },
     meetingRoom: { cost: 900, cashPerSec: 0, size: [1, 2], mood: 0, output: 0.2, reach: 'pole', unique: true },
-    amphi: { cost: 2500, cashPerSec: 0, size: [2, 2], mood: 0, output: 0.25, reach: 'company', unique: true },
+    amphi: { cost: 2500, cashPerSec: 0, size: [2, 3], mood: 0, output: 0.25, reach: 'company', unique: true },
     servers: { cost: 400, cashPerSec: 1, size: [1, 1], mood: 0, output: 0.5, reach: 'engineering', unique: false },
   },
   /** Durée des travaux d'un aménagement, en secondes. */
@@ -172,6 +169,15 @@ export const BALANCE = {
       hiringSec: 20,
       /** CASH auquel elles ne touchent pas pour embaucher. */
       cashReserve: 500,
+      /** Augmentation : une prime, en part du prix d'embauche ; l'humeur remonte au maximum. */
+      raiseShare: 0.5,
+      /** Licenciement : l'indemnité, en part du prix d'embauche. Le poste disparaît avec la personne. */
+      severanceShare: 0.5,
+      /** Promotion : temps passé à son poste avant d'y prétendre. Elle coûte l'écart entre les deux
+       *  prix d'embauche, BRAND comprise ; l'humeur remonte au maximum. */
+      promotionAfterSec: { stagiaire: 180, manager: 360 },
+      /** Temps de travail d'un poste RH entre deux promotions. */
+      promotionEverySec: 120,
     },
   },
 
@@ -227,11 +233,12 @@ export const BALANCE = {
       floors: [{ cash: 0, chargesPerSec: 0 }],
     },
     /**
-     * L'immeuble : on l'achète étage par étage, chacun avec les mêmes pôles.
+     * L'immeuble : on l'achète étage par étage, chacun avec le même plan. S, E, M, R : les pôles ;
+     * C : l'espace commun, à meubler ; point : le hall d'entrée et l'allée, toujours libres.
      * `chargesPerSec` se paie en continu, même quand l'étage est vide.
      */
     office: {
-      plan: ['SSSSS', 'SSSSS', '.....', 'EE.MM', 'EE.RR'],
+      plan: ['SSSSS', 'SSSSS', '.CCCC', '.CCCC', 'EE.MM', 'EE.RR'],
       /** Clients actifs à avoir pour quitter le garage. */
       clientsToMoveIn: 3,
       floors: [
@@ -332,6 +339,7 @@ export const BALANCE = {
      * - `headOfs`             : prend des Head of pour ses Sales dès que sa BRAND suffit ;
      * - `engineering`, `marketing`, `hr` : postes visés en tout au garage, puis avec 1, 2... étages ;
      *                           les autres places vont aux Sales ;
+     * - `promotes`            : fait promouvoir ses Sales par les RH dès qu'il le peut ;
      * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
      * - `teamBuildingBelow`   : humeur moyenne sous laquelle il offre un team building
      *                           (0 = il n'y pense jamais) ;
@@ -351,6 +359,7 @@ export const BALANCE = {
         engineering: [1, 1, 2],
         marketing: [0, 0, 1, 2],
         hr: [0],
+        promotes: false,
         upgrades: 2,
         teamBuildingBelow: 1.5,
         amenities: [],
@@ -360,13 +369,14 @@ export const BALANCE = {
       },
       easy: {
         decisionIntervalSec: 10,
-        cashReserve: 3500,
+        cashReserve: 3800,
         followsPlayer: true,
         recruits: 'manager',
         headOfs: false,
         engineering: [1, 1, 2],
         marketing: [0, 1, 1, 2],
         hr: [0],
+        promotes: false,
         upgrades: 2,
         teamBuildingBelow: 2,
         amenities: [],
@@ -376,32 +386,34 @@ export const BALANCE = {
       },
       normal: {
         decisionIntervalSec: 6,
-        cashReserve: 3000,
+        cashReserve: 2600,
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
         engineering: [1, 1, 3],
         marketing: [0, 1, 2],
         hr: [0, 0, 1],
+        promotes: true,
         upgrades: 3,
         teamBuildingBelow: 2.5,
-        amenities: [],
+        amenities: ['pingPong'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos'],
         attackEverySec: [210, 330],
         aimsAtWeakness: false,
       },
       hard: {
         decisionIntervalSec: 2,
-        cashReserve: 1000,
+        cashReserve: 1400,
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
         engineering: [1, 2, 3],
         marketing: [0, 1, 3, 4, 5],
         hr: [0, 0, 1, 2],
+        promotes: true,
         upgrades: 3,
         teamBuildingBelow: 3,
-        amenities: ['phoneBox'],
+        amenities: ['phoneBox', 'pingPong', 'kitchen'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
         attackEverySec: [180, 280],
         aimsAtWeakness: false,
@@ -415,9 +427,10 @@ export const BALANCE = {
         engineering: [1, 2, 4],
         marketing: [0, 1, 3, 5, 6],
         hr: [0, 0, 1, 2, 3],
+        promotes: true,
         upgrades: 3,
         teamBuildingBelow: 3,
-        amenities: ['phoneBox'],
+        amenities: ['phoneBox', 'pingPong', 'kitchen'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
         attackEverySec: [140, 220],
         aimsAtWeakness: true,

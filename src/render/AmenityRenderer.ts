@@ -98,11 +98,10 @@ export class AmenityRenderer {
     }
     v.hop = ease(v.hop, 0, deltaMs, 90);
 
-    // Trié sur sa case du fond : devant les postes derrière lui, derrière ceux de devant.
-    const back = Math.min(...cells.map((c) => c.row + c.col));
+    const middle = cells.reduce((sum, c) => sum + c.row + c.col, 0) / cells.length;
     const front = Math.max(...cells.map((c) => c.row + c.col));
     placeSprite(v.sprite, `amenity_${type}_${rotation}`, x, y - v.hop * ROTATE_HOP * w * 0.22, w);
-    v.sprite.setAlpha(v.opened).setDepth(DEPTH.amenity(back));
+    v.sprite.setAlpha(v.opened).setDepth(DEPTH.amenity(middle));
     v.works.forEach((img, i) => {
       placeSprite(img, 'build', centers[i].x, centers[i].y, w);
       img.setAlpha(1 - v.opened).setDepth(DEPTH.prop(cells[i].row + cells[i].col));

@@ -4,7 +4,7 @@ import type { AmenityType, GridPos } from './types';
 /** Les deux orientations possibles, toutes deux face à la caméra. */
 export type AmenityRotation = 0 | 1;
 
-/** Un aménagement (espace détente, cabines, salle de réunion...), posé à la place de postes. */
+/** Un aménagement (espace détente, cabines, salle de réunion...), posé dans l'espace commun ou à la place de postes. */
 export interface Amenity {
   /** Numéroté avec les zones : un identifiant désigne soit un poste, soit un aménagement. */
   id: number;

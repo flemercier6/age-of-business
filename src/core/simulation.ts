@@ -130,6 +130,7 @@ function updateTeam(s: GameState, dt: number, b: Balance): void {
   for (const e of recruits(s)) {
     const loss = e.assignedZoneId === null ? h.lossPerSecOnBench : h.lossPerSecWorking;
     e.happiness = Math.max(1, e.happiness - loss * care * dt);
+    if (e.assignedZoneId !== null) e.experienceSec += dt;
     if (Math.random() < dt / expectedStaySec(e.profile, moodOf(e, s, b), b)) leave(s, e);
   }
 }
@@ -138,6 +139,7 @@ function updateTeam(s: GameState, dt: number, b: Balance): void {
 function fillVacancies(s: GameState, dt: number, b: Balance): void {
   const { hiringSec, cashReserve } = b.zones.hr;
   const output = hrOutput(s, b);
+  s.promotionSec = Math.max(0, s.promotionSec - dt * output);
   const canHire = (profile: EmployeeProfile) =>
     s.resources.cash >= b.profiles[profile].cashCost + cashReserve && !recruitBlocker(s, profile, b);
   const zone = output > 0 ? s.zones.find((z) => z.vacancy !== null && canHire(z.vacancy)) : undefined;
@@ -172,11 +174,25 @@ export function hire(s: GameState, profile: EmployeeProfile, b: Balance): Employ
 
 /** Un employé quitte l'entreprise : son poste se libère, aux RH de lui trouver un remplaçant. */
 export function leave(s: GameState, e: Employee): void {
-  const zone = s.zones.find((z) => z.assignedEmployeeId === e.id);
-  if (zone) {
-    zone.assignedEmployeeId = null;
-    zone.vacancy = e.profile === 'cofounder' ? null : e.profile;
-  }
-  s.employees.splice(s.employees.indexOf(e), 1);
+  const zone = remove(s, e);
+  if (zone) zone.vacancy = e.profile === 'cofounder' ? null : e.profile;
   s.departures.push({ profile: e.profile, zoneType: zone?.type ?? null, floor: zone?.pos.floor ?? null });
+}
+
+/** Un employé est licencié : son poste disparaît avec lui, la case est libre. */
+export function dismiss(s: GameState, e: Employee): void {
+  const zone = remove(s, e);
+  if (zone) closeDesk(s, zone);
+}
+
+export function closeDesk(s: GameState, zone: Zone): void {
+  s.zones.splice(s.zones.indexOf(zone), 1);
+}
+
+/** Retire quelqu'un des effectifs et renvoie le poste qu'il occupait. */
+function remove(s: GameState, e: Employee): Zone | undefined {
+  const zone = s.zones.find((z) => z.assignedEmployeeId === e.id);
+  if (zone) zone.assignedEmployeeId = null;
+  s.employees.splice(s.employees.indexOf(e), 1);
+  return zone;
 }

@@ -27,14 +27,16 @@ PI = math.pi
 
 ZONES = ('engineering', 'marketing', 'sales', 'hr')
 # Amenagements : (resolution, pixels par largeur de case) selon la place qu'ils prennent.
-AMENITIES = {k: (640, 640) for k in ('coffee', 'arcade', 'pingPong', 'lounge', 'kitchen', 'phoneBox', 'servers')}
-AMENITIES |= {'meetingRoom': (896, 600), 'amphi': (1024, 460)}
+AMENITIES = {k: (640, 640) for k in ('coffee', 'arcade', 'phoneBox', 'servers')}
+AMENITIES |= {k: (896, 600) for k in ('pingPong', 'meetingRoom')}
+AMENITIES |= {k: (1088, 500) for k in ('lounge', 'kitchen')}
+AMENITIES |= {'amphi': (1216, 440)}
 PROFILES = ('cofounder', 'stagiaire', 'manager', 'headOf')
 
 # Echelles, en largeurs d'une case du bureau. Les proportions se reglent ICI : une case est un
 # vrai espace de travail, le poste (bureau + employe) n'en occupe qu'une partie.
 DESK_K = 0.72                         # poste de travail et employe
-DECOR_K = 0.55                        # mobilier de decor, accorde a la taille des employes
+DECOR_K = 0.55                        # amenagements et deco murale, accordes a la taille des employes
 DESK_AT = (0.0, 0.03)                 # centre visuel du poste dans la case
 SEAT_AT = (0.03, 0.215, 0.10)         # siege, dans le repere du poste
 PROP_AT = (-0.36, 0.36)               # objet de metier : toujours au fond, quelle que soit l'orientation
@@ -54,12 +56,12 @@ def read_plans():
     """Decoupage en poles de chaque bureau, lu dans balance.ts (seule source)."""
     with open(os.path.join(ROOT, 'src', 'config', 'balance.ts')) as f:
         found = re.findall(r"(garage|office): \{\s*plan: \[(.*?)\]", f.read())
-    return {level: re.findall(r"'([EMSR.]+)'", rows) for level, rows in found}
+    return {level: re.findall(r"'([EMSRC.]+)'", rows) for level, rows in found}
 
 
 PLANS = read_plans()
 SIZE = {level: (len(plan), len(plan[0])) for level, plan in PLANS.items()}      # (rangees, colonnes)
-POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales', 'R': 'hr'}
+POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales', 'R': 'hr', 'C': 'common'}
 
 # Cote d'une case, au mobilier constant : au garage on est a l'etroit, les zones serrent
 # les postes. Exporte dans le manifeste, le jeu espace les postes en consequence.
@@ -69,7 +71,7 @@ CELL = {'garage': .8, 'office': 1.0}
 OUTSIDE = {'garage': 6.4, 'office': 10.8}
 
 # Marges de la piece autour de la grille, hauteur des murs (en cases)
-BACK, FRONT, WALL_H = 0.66, 0.14, 0.96
+BACK, FRONT, WALL_H = 0.2, 0.14, 0.96
 
 # D'un plancher au suivant dans l'immeuble (murs et dalle), exporte dans le manifeste
 STOREY = 1.11
@@ -224,13 +226,13 @@ def skirting(x0, x1, y0, y1, m='white'):
 
 
 def carpets(level):
-    """Un tapis par pole, pose sur le rectangle de ses cases. Image a part, cadree comme
+    """Un tapis par pole et un pour l'espace commun, pose sur le rectangle de ses cases. Image a part, cadree comme
     la piece : son opacite se regle dans le jeu (CARPET_ALPHA, theme.ts)."""
     gap, k = .03, {'garage': .76, 'office': 1.25}[level]     # k = taille des noms
     cell = CELL[level]
     for letter, kind in POLES.items():
         cells = [(r, c) for r, line in enumerate(PLANS[level]) for c, x in enumerate(line) if x == letter]
-        if not cells:                                 # pas de RH au garage
+        if not cells:                                 # ni RH ni espace commun au garage
             continue
         rows, cols = [r for r, _ in cells], [c for _, c in cells]
         r0, r1, c0, c1 = min(rows), max(rows), min(cols), max(cols)
@@ -239,42 +241,23 @@ def carpets(level):
             P.pole_carpet(kind, (c1 - c0 + 1) * cell - 2 * gap, (r1 - r0 + 1) * cell - 2 * gap, k)
 
 
+# Le batiment, et rien d'autre : murs, fenetres, porte et decoration murale. Tout ce qui se pose
+# au sol prend des cases dans le jeu, donc c'est le joueur qui l'installe.
 def room_garage():
     K = DECOR_K
-    x0, x1, y0, y1 = shell('garage', 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.44, .34, .38, .78)])
+    x0, x1, y0, y1 = shell('garage', 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.36, .42, .38, .78)])
     skirting(x0, x1, y0, y1, 'graphite')
-
-    # --- mur de brique (gauche) : etabli, outils, velo, tableau blanc
-    with on_left_wall(x0, -.05, .38):
+    with on_left_wall(x0, .03, .38):
         window(.78, .4, 3)
-    with on_left_wall(x0 + .1, .72, 0, K):
-        P.workbench(.98)
-    with on_left_wall(x0 + .012, .72, .54, K):
+    with on_left_wall(x0 + .012, -.78, .56, K * 1.1):
         P.pegboard()
-    with on_left_wall(x0 + .08, -.04, 0, K * 1.1):
-        P.bike()
-    with group((x0 + .13, -.5, 0), .3, K):
-        P.carton(.24, .2, .18)
-        with group((0, 0, .18), -.35):
-            P.carton(.17, .15, .11, 'carton_l')
-    with on_left_wall(x0 + .01, -.86, .56):
-        P.whiteboard(.6, .34)
-    with group((x0 + .12, -1.16, 0), 0, K):
-        P.plant(.7, 'coral', 17, 11, .1)
-
-    # --- mur du fond droit : canape de recup, porte de garage, tableau des ventes
-    with group((x0 + .12, y1 - .13, 0), 0, K):
-        P.floor_lamp()
-    with group((x0 + .54, y1 - .15, 0), 0, K):
-        P.sofa(1.1, 'mist_d')
-        P.cushion('coral', (-.34, .02, .27), .2)
-    with group((.31, y1 - .01, 0)):
+    with group((-.26, y1 - .01, .56)):
+        P.whiteboard(.46, .32)
+    with group((.62, y1 - .01, 0)):                   # l'entree : la porte du garage
         P.garage_door(1.02, .8)
-    with group((1.07, y1 - .1, 0)):
-        P.pole_panel('sales', .48, .5)
 
     # guirlande d'ampoules
-    pts = [(x0 + .08 + i * .4, y1 - .02, .89 - .045 * math.sin(i % 4 / 3 * PI)) for i in range(13)]
+    pts = [(x0 + .08 + i * .37, y1 - .02, .89 - .045 * math.sin(i % 4 / 3 * PI)) for i in range(13)]
     pts = [p for p in pts if p[0] < x1]
     for p, q in zip(pts, pts[1:]):
         rod(p, q, .003, 'black')
@@ -282,9 +265,16 @@ def room_garage():
         ball(.014, (p[0], p[1], p[2] - .018), 'glow:#ffd08a:7')
 
 
+def hall(level):
+    """Milieu du hall d'entree, le long du mur gauche : la ou s'ouvre la porte."""
+    rows = [r for r, line in enumerate(PLANS[level]) if line[0] == '.']
+    return -sum(rows) / len(rows)
+
+
 def room_office():
-    K = DECOR_K
-    lw, rw = (-1.05, -2.3, -3.5), (1.7, 2.85, 4.0)    # centres des fenetres
+    """Le premier : porte vitree sur la rue, fenetres a croisillons."""
+    door = hall('office')
+    lw, rw = (.02, -1.14, -5.02), (.12, 2.2, 4.0)     # centres des fenetres
     x0, x1, y0, y1 = shell('office', 'parquet', 'olive', 'olive', 'slab',
                            op_l=[(c - .46, c + .46, .36, .8) for c in lw],
                            op_r=[(c - .46, c + .46, .36, .8) for c in rw])
@@ -296,95 +286,20 @@ def room_office():
         with group((c, y1, .36)):
             window(.92, .44, 3)
 
-    # --- angle du fond : salle de reunion vitree
-    gx, gy = .08, y1 - .63
-    with group((x0 + .56, y1 - .31, 0), 0, K * 1.08):
-        P.meeting_table()
-    P.glass_panel((x0, gy), (gx - .36, gy), .66, 3)
-    P.glass_panel((gx, gy), (gx, y1), .66, 2)
-    with group((x0 + .6, y1 - .01, .62), 0, K):
-        P.picture(.62, .38, 1)
-    lamp((x0 + .65, y1 - .3, .7), 1.0, radius=.1)
-
-    # --- mur droit : cafe, bibliotheque, salons, cabine
-    with group((.5, y1 - .09, 0), 0, K):
-        P.coffee_bar(1.16)
-    with group((.5, y1 - .01, .6), 0, K):
-        P.picture(.42, .42, 2)
-    with group((.98, y1 - .12, 0), 0, K):
-        P.plant(.86, 'white', 20, 2, .11)
-    with group((1.5, y1 - .085, 0), 0, K):
-        P.bookshelf(1.2, .52, 3)
-    with group((1.98, y1 - .12, 0), 0, K):
-        P.plant(.7, 'white', 17, 9, .095)
-    with group((2.62, y1 - .28, 0)):
-        P.rug(.98, .5)
-    with group((2.62, y1 - .15, 0), 0, K):
-        P.sofa(1.4, 'coral')
-        P.cushion('cream', (.46, .02, .27), -.2)
-        P.cushion('yellow', (-.46, .02, .27), .2)
-    with group((2.62, y1 - .4, .008), 0, K):
-        P.round_table(.18, .14)
-        with group((-.04, .02, .152)):
-            P.mug('yellow')
-    with group((3.16, y1 - .13, 0), 0, K):
-        P.floor_lamp()
-    with group((3.74, y1 - .3, 0)):
-        P.pole_panel('sales', .98, .46)
-    with group((4.2, y1 - .12, 0), 0, K):
-        P.plant(.74, 'coral', 17, 8, .1)
-    with group((4.46, y1 - .13, 0), 0, K):
-        P.phone_booth()
-
-    # --- mur gauche : cabines, grand salon, bibliotheques, ping-pong
-    for y in (.36, .1):
-        with on_left_wall(x0 + .13, y, 0, K):
-            P.phone_booth()
-    with on_left_wall(x0 + .12, -.24, 0, K):
-        P.plant(.9, 'white', 20, 4, .11)
-    with group((x0 + .33, -1.06, 0)):
-        P.rug(.58, 1.26)
-    with on_left_wall(x0 + .15, -1.0, 0, K):
-        P.sofa(1.76, 'linen')
-        P.cushion('coral', (-.62, .0, .27), .15)
-        P.cushion('sales', (.62, .0, .27), -.2)
-    with group((x0 + .42, -.96, .008), 0, K):
-        P.round_table(.21, .14)
-        with group((.05, .04, .152)):
-            P.mug('white')
-    with group((x0 + .4, -1.5, .008), PI - .3, K):
-        P.armchair('coral')
-    with on_left_wall(x0 + .12, -1.8, 0, K):
-        P.plant(.74, 'white', 18, 6, .1)
-    with on_left_wall(x0 + .085, -2.32, 0, K):
-        P.bookshelf(1.3, .52, 8)
-    with on_left_wall(x0 + .01, -2.9, .58, K):
-        P.picture(.4, .5, 0)
-    with on_left_wall(x0 + .33, -3.36, 0, K):
-        P.ping_pong()
-    with on_left_wall(x0 + .12, -3.9, 0, K):
-        P.plant(.8, 'coral', 18, 5, .1)
-    with on_left_wall(x0 + .01, -4.28, .56):
-        P.whiteboard(.52, .32)
-    with on_left_wall(x0 + .12, -4.5, 0, K):
-        P.plant(.6, 'white', 15, 12, .09)
-
-
-    # --- allees : le mur de travail de chaque pole, et des plantes entre les ilots
-    with group((.42, -2.42, 0)):
-        P.pole_panel('engineering', 1.3)
-    with group((-.38, -2.4, 0), 0, K):
-        P.plant(.62, 'white', 16, 21, .095)
-    with group((3.42, -2.42, 0)):
-        P.pole_panel('marketing', 1.3)
-    with group((4.24, -2.4, 0), 0, K):
-        P.plant(.62, 'white', 16, 22, .095)
-    with group((2.62, -2.36, 0), 0, K * 1.15):
-        P.corner_prop('marketing')
-    with group((1.98, -2.3, 0), 0, K):
-        P.plant(.66, 'coral', 17, 23, .1)
-    with group((2.0, -4.02, 0), 0, K):
-        P.plant(.6, 'white', 15, 24, .095)
+    with on_left_wall(x0 + .02, door, 0):
+        P.front_door()
+    with on_left_wall(x0 + .02, door, .87):
+        P.exit_sign()
+    for dy in (-.66, .66):
+        with on_left_wall(x0, door + dy, .56):
+            P.sconce()
+    with on_left_wall(x0 + .012, -3.92, .58):
+        P.pole_panel('engineering', .92, .38)
+    with group((1.16, y1 - .012, .58)):
+        P.pole_panel('sales', .86, .4)
+    for i, (x, z, w, h) in enumerate(((2.92, .6, .22, .3), (3.2, .68, .2, .16), (3.2, .5, .2, .16))):
+        with group((x, y1 - .01, z)):
+            P.picture(w, h, i)
 
 
 # Etages de l'immeuble au-dessus du premier : sol, murs, plinthe
@@ -392,10 +307,10 @@ UPPER = {'loft': ('oak', 'linen', 'navy'), 'studio': ('parquet', 'mist', 'cream'
 
 
 def room_upper(theme):
-    """Un etage plus haut : memes poles, mais de grandes baies vitrees et un autre decor."""
+    """Un etage plus haut : memes poles, mais on arrive par l'ascenseur, entre de grandes baies vitrees."""
     floor, wall, plinth = UPPER[theme]
-    loft, K = theme == 'loft', DECOR_K
-    lw, rw = [.5 - 1.1 * i for i in range(5)], [-.5 + 1.1 * i for i in range(5)]      # centres des baies
+    loft, lift = theme == 'loft', hall('office')
+    lw, rw = (.12, -.98, -3.96, -5.06), (-.12, .98, 3.0, 4.08)                        # centres des baies
     x0, x1, y0, y1 = shell('office', floor, wall, wall, 'slab',
                            op_l=[(c - .47, c + .47, .13, .84) for c in lw],
                            op_r=[(c - .47, c + .47, .13, .84) for c in rw])
@@ -407,84 +322,17 @@ def room_upper(theme):
         with group((c, y1, .13)):
             window(.94, .71, 3)
 
-    def right(x, d, z=0.0, k=K):
-        return group((x, y1 - d, z), 0, k)
-
-    def left(y, d, z=0.0, k=K):
-        return on_left_wall(x0 + d, y, z, k)
-
-    def lounge(at, c1, c2):
-        """Salon : deux canapes, un tapis, une table basse."""
-        with group((at, y1 - .3, 0)):
-            P.rug(1.4, .5)
-        for dx, c in ((-.36, c1), (.36, c2)):
-            with right(at + dx, .16):
-                P.sofa(1.15, c)
-                P.cushion('cream', (.34 if dx > 0 else -.34, .02, .27), -.2)
-        with right(at, .43, .008):
-            P.round_table(.2, .14)
-            with group((.05, .02, .152)):
-                P.mug('yellow')
-
-    # --- l'angle du fond
-    with group((x0 + .4, y1 - .4, 0)):
-        P.rug(.7, .7)
+    with on_left_wall(x0 + .02, lift, 0):
+        P.elevator()
+    with on_left_wall(x0 + .01, lift + .74, .6):
+        P.clock()
+    with on_left_wall(x0 + .01, lift - .72, .56):
+        P.picture(.26, .34, 3 if loft else 1)
+    with group((1.99, y1 - .015, .56)):
         if loft:
-            P.rocket()
+            P.neon('GO !', '#ff8fb8', .17)
         else:
-            with group((-.16, .1, 0), 0, K):
-                P.arcade_cabinet('coral', '#ffd38a')
-            with group((.06, .1, 0), 0, K):
-                P.arcade_cabinet('navy', '#8fd0ff')
-
-    # --- mur droit
-    pots = ('white', 'coral') if loft else ('coral', 'white')
-    with right(.42 if loft else .2, .09):
-        P.coffee_bar(1.3)
-    lounge(2.0 if loft else 2.9, *(('navy', 'coral') if loft else ('linen', 'sales')))
-    with right(3.05 if loft else 1.35, .085):
-        P.bookshelf(1.0, .4, 13 if loft else 21)
-    with group((3.78, y1 - .3, 0)):
-        P.pole_panel('sales', .92, .4)
-    for i, x in enumerate((-.12, .96, 3.42, 4.4) if loft else (.82, 1.86, 4.4)):
-        with right(x, .12):
-            P.plant((.86, .8, .74)[i % 3], pots[i % 2], 18, 30 + i + 7 * loft, .1)
-
-    # --- mur gauche
-    with group((x0 + .33, -.62, 0)):
-        P.rug(.58, 1.2)
-    with left(-.62, .15):
-        P.sofa(1.7, 'coral' if loft else 'navy')
-        P.cushion('cream', (-.6, .0, .27), .15)
-        P.cushion('yellow', (.6, .0, .27), -.2)
-    with group((x0 + .44, -.6, .008), 0, K):
-        P.round_table(.2, .14)
-    with left(-1.86, .085):
-        P.bookshelf(1.2, .4, 15 if loft else 23)
-    if loft:
-        with left(-2.94, .33):
-            P.ping_pong()
-        with left(-4.14, .085):
-            P.bookshelf(1.0, .4, 16)
-    else:
-        for y in (-2.62, -2.9):
-            with left(y, .13):
-                P.phone_booth()
-        with left(-3.72, .16):
-            P.sofa(1.3, 'coral')
-            P.cushion('cream', (.36, .02, .27), -.2)
-    for i, y in enumerate((.16, -1.36, -2.34, -3.54, -4.5) if loft else (.16, -1.36, -2.34, -3.22, -4.46)):
-        with left(y, .12):
-            P.plant((.84, .76, .8)[i % 3], pots[(i + 1) % 2], 18, 50 + i + 9 * loft, .1)
-
-    # --- allees : le mur de travail de chaque pole, et des plantes entre les ilots
-    with group((.42, -2.42, 0)):
-        P.pole_panel('engineering', 1.3)
-    with group((3.42, -2.42, 0)):
-        P.pole_panel('marketing', 1.3)
-    for i, (x, y) in enumerate(((-.38, -2.4), (1.98, -2.3), (4.24, -2.4), (2.0, -3.4), (2.0, -4.3))):
-        with group((x, y, 0), 0, K):
-            P.plant(.6, pots[i % 2], 16, 70 + i + 11 * loft, .095)
+            P.green_wall(.8, .5)
 
 
 # --------------------------------------------------------------------- pilote
@@ -535,7 +383,7 @@ def framing(kind, draft):
     if kind == 'furniture':
         return (*FURNITURE, (.06, .1, .12))
     if kind in AMENITIES:
-        return (*AMENITIES[kind], (0, 0, .13 if kind != 'amphi' else .3))
+        return (*AMENITIES[kind], (0, 0, {'amphi': .3, 'lounge': .2, 'kitchen': .2}.get(kind, .13)))
     if kind == 'char':
         return (*CHARACTER, (.05, .05, .215))
     if kind == 'chair':

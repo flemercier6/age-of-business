@@ -113,7 +113,7 @@ PALETTE = {
     'cap_r': ('#d23a30', 0.75), 'cap_y': ('#f2b90f', 0.75), 'cap_b': ('#27409c', 0.75),   # casquette
     'cap_g': ('#2b9468', 0.75), 'cap_h': ('#2f86ea', 0.25),
     'rug': ('#e6ddcf', 1.0), 'rug_d': ('#cfc2ae', 1.0),
-    'pole_e_d': ('#2d3446', 1.0), 'pole_m_d': ('#5c3a37', 1.0), 'pole_s_d': ('#2f4236', 1.0), 'pole_r_d': ('#463354', 1.0),
+    'pole_e_d': ('#2d3446', 1.0), 'pole_m_d': ('#5c3a37', 1.0), 'pole_s_d': ('#2f4236', 1.0), 'pole_r_d': ('#463354', 1.0), 'pole_c_d': ('#5d5447', 1.0),
     'plum': ('#7d4a86', 0.8), 'plum_d': ('#5c3366', 0.8),
     'siding': ('#e4dac6', 0.8), 'slate': ('#6d7789', 0.8), 'pane': ('#3b4a60', 0.25), 'mist': ('#aab5c4', 0.9), 'joint': ('#8b857b', 1.0),
     'door': ('#d9d2c4', 0.6), 'slab': ('#4a3324', 0.8), 'slab_c': ('#6f6a63', 0.9),
@@ -263,6 +263,7 @@ TEXTURED = {
     'pole_e': _noise_two('#454f68', '#525d78', 55, 1.0),           # tapis des poles, tons sourds
     'pole_m': _noise_two('#875a56', '#966763', 55, 1.0),
     'pole_s': _noise_two('#4a6252', '#57705e', 55, 1.0),
+    'pole_c': _noise_two('#8d8272', '#9d9282', 55, 1.0),           # l'espace commun, neutre
     'pole_r': _noise_two('#6d5580', '#7b628f', 55, 1.0),
     'foliage': _noise_two('#3a6338', '#5f9150', 9, 0.5),
     'grass': _noise_two('#5c7a45', '#72925a', 5, 1.0),             # alentours

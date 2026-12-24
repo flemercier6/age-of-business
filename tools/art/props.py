@@ -505,7 +505,7 @@ def rug(w, d, c='rug', border='rug_d'):
 def pole_carpet(kind, w, d, k=1.0):
     """Tapis d'un pole, centre a l'origine, avec son nom sur le bord avant (`k` = taille du nom)."""
     m, name = {'engineering': ('pole_e', 'ENGINEERING'), 'marketing': ('pole_m', 'MARKETING'),
-               'sales': ('pole_s', 'SALES'), 'hr': ('pole_r', 'RH')}[kind]
+               'sales': ('pole_s', 'SALES'), 'hr': ('pole_r', 'RH'), 'common': ('pole_c', 'ESPACE COMMUN')}[kind]
     band = .17 * k
     sheet = lambda y0, y1, c: mesh([(-w / 2, y0, .004), (w / 2, y0, .004), (w / 2, y1, .004), (-w / 2, y1, .004)],
                                    [(0, 1, 2, 3)], c)
@@ -517,17 +517,13 @@ def pole_carpet(kind, w, d, k=1.0):
     text(name, .088 * k, (-w / 2 + .19 * k, y - .044 * k, .007), 'linen')
 
 
-def pole_panel(kind, w=1.4, h=.4):
-    """Grand panneau sur pied derriere un pole (plan XZ, face -Y) : son mur de travail."""
+def pole_panel(kind, w=1.4, H=.33):
+    """Le tableau de travail d'un pole, accroche au mur (plan XZ, face -Y), centre a l'origine."""
     r = random.Random(5)
-    for s in (-1, 1):
-        box((.03, .12, .014), (s * (w / 2 - .06), 0, .007), 'wood_m', bevel=.003)
-        box((.022, .022, h), (s * (w / 2 - .06), .012, h / 2), 'wood_m', bevel=.003)
-    H = h - .07
-    at = lambda u, v: (u * w, -.0135, .07 + H / 2 + v * H)
-    box((w, .022, H), (0, 0, .07 + H / 2), 'wood_l', bevel=.005)
+    at = lambda u, v: (u * w, -.0135, v * H)
+    box((w, .022, H), (0, 0, 0), 'wood_l', bevel=.005)
     face = {'engineering': 'charcoal', 'marketing': 'linen', 'sales': 'white'}[kind]
-    box((w - .04, .004, H - .04), (0, -.0115, .07 + H / 2), face, bevel=0)
+    box((w - .04, .004, H - .04), (0, -.0115, 0), face, bevel=0)
     if kind == 'engineering':                         # tableau des taches, trois colonnes
         for c in range(3):
             x = -.32 + c * .32
@@ -547,26 +543,11 @@ def pole_panel(kind, w=1.4, h=.4):
                     rot=(0, r.uniform(-.05, .05), 0), bevel=0)
     else:                                             # courbe des ventes, et classement
         for i, v in enumerate((.18, .26, .24, .38, .46, .62, .78)):
-            box((.045, .003, v * H), (-.4 * w + i * .068, -.0145, .1 + v * H / 2), 'coral' if i == 6 else 'sales', bevel=0)
+            box((.045, .003, v * H), (-.4 * w + i * .068, -.0145, .03 + (v - 1) * H / 2), 'coral' if i == 6 else 'sales', bevel=0)
         for i in range(4 if w > .7 else 0):           # pas la place sur un petit panneau
             ball(.014, at(.14, .3 - i * .2), ('gold', 'steel', 'wood_m', 'mist_d')[i], scale=(1, .3, 1))
             box(((.24 - i * .04) * w, .003, .018), (at(.18, 0)[0] + (.12 - i * .02) * w, -.0145, at(0, .3 - i * .2)[2]),
                 'graphite', bevel=0)
-
-
-def rocket():
-    """La mascotte du siege : une fusee sur son pas de tir."""
-    cyl(.2, .05, (0, 0, .025), 'graphite', bevel=.01)
-    cyl(.15, .03, (0, 0, .062), 'steel', bevel=.006)
-    lathe([(0, .15), (.075, .15), (.115, .27), (.125, .42), (.11, .56), (.075, .68), (.03, .76), (0, .78)], (0, 0, 0), 'white')
-    lathe([(.0765, .677), (.03, .762), (0, .784)], (0, 0, .002), 'coral')
-    for i in range(3):
-        a = i * 2 * math.pi / 3 - .6
-        with group((math.cos(a) * .11, math.sin(a) * .11, 0), a):
-            box((.1, .022, .17), (.035, 0, .2), 'coral', rot=(0, .3, 0), bevel=.008)
-    ball(.036, (.082, -.082, .5), 'sky_b', scale=(1, 1, 1))
-    torus(.037, .009, (.083, -.083, .5), 'navy', rot=(math.pi / 2, 0, math.pi / 4))
-    cyl(.05, .06, (0, 0, .125), 'graphite', r2=.06)
 
 
 def floor_lamp():
@@ -692,20 +673,23 @@ def whiteboard(w=.7, h=.36):
         box((.045, .003, .045), (x * w, -.0105, z * h), ('yellow', 'sky_b', 'mint', 'pink', 'yellow', 'orange')[i], bevel=0)
 
 
-def ping_pong():
-    box((1.1, .62, .022), (0, 0, .29), 'sales_d', bevel=.004)
-    box((1.1, .012, .002), (0, 0, .302), 'white', bevel=0)
+def ping_pong(L=1.6, w=.89, h=.28):
+    """Table a l'echelle des bureaux : deux fois plus longue qu'eux."""
+    box((L, w, .022), (0, 0, h), 'eng', bevel=.004)
+    top = h + .012
+    box((L, .012, .002), (0, 0, top), 'white', bevel=0)
     for s in (-1, 1):
-        box((1.1, .01, .002), (0, s * .3, .302), 'white', bevel=0)
-        box((.01, .62, .002), (s * .54, 0, .302), 'white', bevel=0)
+        box((L, .014, .002), (0, s * (w / 2 - .01), top), 'white', bevel=0)
+        box((.014, w, .002), (s * (L / 2 - .01), 0, top), 'white', bevel=0)
         for d in (-1, 1):
-            rod((s * .42, d * .24, 0), (s * .42, d * .24, .28), .012, 'graphite')
-    box((.006, .68, .055), (0, 0, .33), 'white', bevel=0)
-    for x, y, a, c in ((-.34, -.12, .5, 'red'), (.36, .1, 2.6, 'navy')):
-        with group((x, y, .306), a):
-            cyl(.045, .008, (0, 0, 0), c)
-            box((.06, .018, .01), (.065, 0, 0), 'wood_l', bevel=.003)
-    ball(.011, (.12, -.16, .313), 'orange')
+            rod((s * L * .36, d * w * .38, 0), (s * L * .36, d * w * .38, h), .014, 'graphite')
+        rod((0, s * (w / 2 + .04), top - .02), (0, s * (w / 2 + .04), top + .075), .008, 'black')
+    box((.006, w + .08, .06), (0, 0, top + .04), 'white', bevel=0)
+    for x, y, a, c in ((-L * .34, -.16, .5, 'red'), (L * .36, .14, 2.6, 'charcoal')):
+        with group((x, y, top + .004), a):
+            cyl(.055, .008, (0, 0, 0), c)
+            box((.07, .02, .01), (.08, 0, 0), 'wood_l', bevel=.003)
+    ball(.014, (.2, -.22, top + .013), 'orange')
 
 
 # ---------------------------------------------------------- amenagements
@@ -767,23 +751,27 @@ def cinema_seat(c):
 
 
 def amphi(side):
-    """Amphi de 3,3 x 3,3, sur quatre cases : ecran, scene et gradins. `side` : mur lateral."""
-    w, h, e = 3.3, 1.2, 1.65
-    box((w, w, .02), (0, 0, .01), 'charcoal', bevel=.004)
+    """Amphi de 5 x 3,3, sur six cases : ecran, scene et gradins. `side` : mur lateral."""
+    w, d, h = 5.0, 3.3, 1.2
+    ex, e = w / 2, d / 2
+    box((w, d, .02), (0, 0, .01), 'charcoal', bevel=.004)
     box((w, .06, h), (0, e - .03, h / 2), 'navy', bevel=.006)
-    box((.06, w, h), (side * (e - .03), 0, h / 2), 'navy', bevel=.006)
+    box((.06, d, h), (side * (ex - .03), 0, h / 2), 'navy', bevel=.006)
     for i in range(7):                                # panneaux acoustiques
-        box((.02, .3, .74), (side * (e - .07), -1.32 + i * .42, .62), 'wood_m' if i % 2 else 'wood_l', bevel=.006)
-    box((2.36, .03, .92), (0, e - .08, .68), 'black', bevel=.01)                   # ecran
-    box((2.26, .006, .82), (0, e - .098, .68), 'glow:#e9eef7:.9', bevel=0)
+        box((.02, .3, .74), (side * (ex - .07), -1.32 + i * .42, .62), 'wood_m' if i % 2 else 'wood_l', bevel=.006)
+    for s in (-1, 1):
+        for i in range(3):
+            box((.24, .02, .74), (s * (1.62 + i * .28), e - .07, .62), 'wood_l' if i % 2 else 'wood_m', bevel=.006)
+    box((2.7, .03, .92), (0, e - .08, .68), 'black', bevel=.01)                   # ecran
+    box((2.6, .006, .82), (0, e - .098, .68), 'glow:#e9eef7:.9', bevel=0)
     for i, v in enumerate((.12, .2, .17, .3, .38, .5)):
-        box((.11, .004, v), (-.92 + i * .17, e - .103, .36 + v / 2), 'coral' if i == 5 else 'eng', bevel=0)
-    box((.74, .004, .07), (.62, e - .103, .92), 'navy', bevel=0)
+        box((.13, .004, v), (-1.06 + i * .2, e - .103, .36 + v / 2), 'coral' if i == 5 else 'eng', bevel=0)
+    box((.84, .004, .07), (.72, e - .103, .92), 'navy', bevel=0)
     for i in range(3):
-        box(((.7, .6, .66)[i], .004, .035), ((.6, .55, .58)[i], e - .103, .76 - i * .1), 'graphite', bevel=0)
-    box((3.0, .74, .1), (-side * .03, 1.17, .07), 'wood_l', bevel=.012)                    # scene
-    box((3.0, .012, .02), (-side * .03, .795, .1), 'glow:#ffd08a:2.5', bevel=0)
-    with group((-side * 1.12, 1.12, .12)):            # pupitre et micro
+        box(((.8, .66, .74)[i], .004, .035), ((.7, .63, .67)[i], e - .103, .76 - i * .1), 'graphite', bevel=0)
+    box((w - .3, .74, .1), (-side * .03, 1.17, .07), 'wood_l', bevel=.012)                 # scene
+    box((w - .3, .012, .02), (-side * .03, .795, .1), 'glow:#ffd08a:2.5', bevel=0)
+    with group((-side * 1.75, 1.12, .12)):            # pupitre et micro
         box((.24, .17, .34), (0, 0, .17), 'wood_d', bevel=.01)
         box((.28, .21, .02), (0, 0, .35), 'wood_m', rot=(.25, 0, 0), bevel=.005)
         rod((.05, -.02, .36), (.05, .05, .5), .007, 'black')
@@ -791,12 +779,12 @@ def amphi(side):
     for row in range(4):                              # gradins, plus hauts vers le fond de la salle
         y, z = .42 - row * .53, .02 + row * .1
         if row:
-            box((w - .08, 1.65 + y + .25, .1), (0, (y + .25 - 1.65) / 2, z - .05), 'rug_d' if row % 2 else 'cream', bevel=.006)
-        for i in range(6):
-            with group((-1.16 + i * .37 + (.47 if i > 2 else 0), y, z)):
+            box((w - .08, e + y + .25, .1), (0, (y + .25 - e) / 2, z - .05), 'rug_d' if row % 2 else 'cream', bevel=.006)
+        for i in range(10):
+            with group((-2.02 + i * .39 + (.52 if i > 4 else 0), y, z)):
                 cinema_seat('red' if (i + row) % 5 else 'coral')
-        box((.3, .02, .012), (0, y + .25, z + .008), 'glow:#ffd08a:2', bevel=0)     # allee eclairee
-    for x in (-.8, 0, .8):                            # projecteurs au-dessus de l'ecran
+        box((.36, .02, .012), (0, y + .25, z + .008), 'glow:#ffd08a:2', bevel=0)     # allee eclairee
+    for x in (-1.2, -.4, .4, 1.2):                    # projecteurs au-dessus de l'ecran
         cyl(.04, .09, (x, e - .16, h - .02), 'black', rot=(.7, 0, 0))
 
 
@@ -882,72 +870,127 @@ def amenity(kind, side=-1):
             stool('coral', .16)
         with group((.4, -.2, 0)):
             stool('mint', .16)
-    elif kind == 'pingPong':
-        with group((0, .06, 0)):
-            ping_pong()
-        with group((-.52, .5, 0)):
-            plant(.42, 'coral', 14, 32, .08)
-        with group((.3, -.46, 0)):
-            stool('orange', .15)
+    elif kind == 'pingPong':                          # l'aire de jeu : de quoi reculer des deux cotes
+        box((3.1, 1.38, .012), (0, 0, .006), 'coral_d', bevel=.003)
+        for s in (-1, 1):
+            box((3.0, .016, .002), (0, s * .63, .013), 'cream', bevel=0)
+            box((.016, 1.28, .002), (s * 1.49, 0, .013), 'cream', bevel=0)
+        ping_pong()
+        with group((side * 1.33, .5, .012)):
+            plant(.5, 'white', 14, 32, .08)
+        with group((-side * 1.3, .44, .012)):         # panier de balles
+            cyl(.09, .15, (0, 0, .09), 'steel', r2=.11)
+            for i in range(6):
+                ball(.022, (.05 * math.cos(i * 1.05), .05 * math.sin(i * 1.05), .17), 'orange' if i % 2 else 'white')
     elif kind == 'lounge':
-        rug(1.3, 1.24)
-        with group((-.06, .4, 0)):
-            sofa(1.04, 'mist_d')
-            cushion('coral', (-.3, .02, .27), .2)
-            cushion('yellow', (.3, .02, .27), -.2)
-        with group((.4, -.2, 0), -PI / 2 + .2):
-            armchair('coral')
-        with group((-.12, -.12, .008)):
-            round_table(.2, .14)
-            with group((.05, .04, .152)):
-                mug('white')
-        with group((.56, .5, 0)):
-            floor_lamp()
-        with group((-.54, -.5, 0)):
-            plant(.24, 'white', 11, 33, .055)
+        lounge(side)
     else:
-        kitchen()
+        kitchen(side)
 
 
-def kitchen():
-    """Cuisine : frigo, plan de travail avec evier et plaques, table pour deux."""
-    n, t = 6, 1.26 / 6                                # carrelage en damier
+def lounge(side):
+    """Salon de 3,2 x 3,2, sur quatre cases : canapes en angle, fauteuils, bibliotheque. `side` : cote du fond."""
+    rug(3.1, 3.0)
+    with group((side * .04, .92, 0)):
+        sofa(1.9, 'mist_d')
+        for x, c, a in ((-.68, 'coral', .2), (.66, 'yellow', -.2), (.42, 'cream', .1)):
+            cushion(c, (x, .02, .27), a)
+    with group((0, 1.4, 0)):                          # bibliotheque basse derriere le canape
+        bookshelf(2.2, .46, 8)
+    for x, seed, pot in ((-1.32, 41, 'white'), (1.32, 42, 'coral')):
+        with group((x, 1.3, 0)):
+            plant(.72, pot, 18, seed, .1)
+    with group((side * 1.22, -.14, 0), -side * PI / 2):
+        sofa(1.5, 'linen')
+        cushion('coral', (-.5, .02, .27), .15)
+        cushion('sales', (.5, .02, .27), -.2)
+    with group((side * 1.3, -1.24, 0)):
+        floor_lamp()
+    for y, a in ((.06, -.12), (-.62, .14)):
+        with group((-side * 1.06, y, 0), side * PI / 2 + a):
+            armchair('coral')
+    with group((-.04, .1, .008)):                     # tables basses gigognes
+        round_table(.34, .16)
+        with group((.1, .08, .172)):
+            mug('white')
+        with group((-.12, -.06, .172), .4):
+            box((.2, .15, .012), (0, 0, .006), 'sky_b', bevel=.002)
+            box((.18, .13, .012), (.01, .01, .018), 'cream', bevel=.002)
+    with group((.34, -.42, .008)):
+        round_table(.22, .12, 'white')
+        with group((.02, .02, .132)):
+            mug('yellow')
+    with group((-.3, -1.16, .008)):                   # poufs
+        cyl(.2, .17, (0, 0, .085), 'olive', bevel=.05)
+        cyl(.17, .15, (.46, .06, .075), 'yellow', bevel=.045)
+
+
+def kitchen(side):
+    """Cuisine de 3,2 x 3,2, sur quatre cases : plan de travail, ilot et grande table. `side` : cote du fond."""
+    n, t = 10, 3.1 / 10                               # carrelage en damier
     for i in range(n):
         for j in range(n):
-            box((t - .006, t - .006, .006), ((i - 2.5) * t, (j - 2.5) * t, .003),
+            box((t - .006, t - .006, .006), ((i - 4.5) * t, (j - 4.5) * t, .003),
                 'white' if (i + j) % 2 else 'mint', bevel=0)
-    y = .44
-    with group((-.47, y, 0)):                         # frigo
-        box((.29, .29, .74), (0, 0, .37), 'coral', bevel=.03)
-        box((.292, .004, .008), (0, -.145, .47), 'coral_d', bevel=0)
-        for z in (.4, .55):
-            box((.014, .02, .1), (.1, -.155, z), 'steel', bevel=.004)
-    w = .88
-    box((w, .27, .29), (.14, y, .145), 'white', bevel=.006)
-    box((w + .02, .3, .024), (.14, y - .005, .302), 'wood_l', bevel=.006)
-    for i in range(4):
-        x = .14 - w / 2 + w * (i + .5) / 4
-        box((w / 4 - .016, .008, .23), (x, y - .137, .16), 'mint', bevel=.004)
-        box((.06, .012, .01), (x, y - .146, .24), 'gold', bevel=0)
-    box((.2, .16, .006), (-.12, y - .01, .316), 'steel', bevel=.002)        # evier
-    box((.15, .11, .004), (-.12, y - .015, .32), 'graphite', bevel=0)
-    rod((-.12, y + .09, .31), (-.12, y + .09, .4), .008, 'steel')
-    rod((-.12, y + .09, .4), (-.12, y + .02, .4), .008, 'steel')
-    box((.24, .2, .006), (.38, y - .005, .317), 'black', bevel=.002)        # plaques
-    for dx in (-.055, .055):
-        cyl(.04, .003, (.38 + dx, y - .01, .322), 'graphite', bevel=0)
-    cyl(.05, .06, (.325, y - .01, .352), 'red', bevel=.006)
-    cyl(.052, .008, (.325, y - .01, .386), 'steel', bevel=.002)
-    with group((.12, y + .04, .314)):
-        plant(.18, 'yellow', 9, 34, .035)
-    with group((.06, -.22, 0)):                       # table et tabourets
-        round_table(.23, .24, 'white')
-        ball(.075, (0, .02, .262), 'wood_m', scale=(1, 1, .5))
-        for dx, dy, c in ((-.03, .02, 'red'), (.03, .03, 'orange'), (0, -.01, 'mint')):
-            ball(.028, (dx, dy, .295), c)
-    for x, z, c in ((-.3, -.3, 'coral'), (.42, -.16, 'yellow'), (.1, -.54, 'sky_b')):
-        with group((x, z, 0)):
-            stool(c, .17)
+    y = 1.33
+    with group((side * 1.3, y, 0)):                   # frigo
+        box((.42, .38, .86), (0, 0, .43), 'coral', bevel=.035)
+        box((.422, .004, .01), (0, -.19, .54), 'coral_d', bevel=0)
+        for z in (.46, .64):
+            box((.018, .024, .13), (-side * .14, -.2, z), 'steel', bevel=.004)
+        for x, z, c in ((.06, .7, 'yellow'), (.12, .62, 'sky_b')):
+            box((.05, .004, .05), (side * x, -.191, z), c, bevel=0)
+    w = 2.5                                           # plan de travail
+    with group((-side * .24, 0, 0)):
+        box((w, .33, .29), (0, y, .145), 'white', bevel=.006)
+        box((w + .02, .37, .026), (0, y - .005, .302), 'wood_l', bevel=.006)
+        for i in range(8):
+            x = -w / 2 + w * (i + .5) / 8
+            if i == 5:                                # four
+                box((w / 8 - .016, .01, .23), (x, y - .168, .16), 'graphite', bevel=.004)
+                box((w / 8 - .08, .006, .11), (x, y - .175, .14), 'glow:#ffb066:1.1', bevel=0)
+                continue
+            box((w / 8 - .016, .008, .23), (x, y - .167, .16), 'mint', bevel=.004)
+            box((.07, .012, .01), (x, y - .176, .24), 'gold', bevel=0)
+        box((.32, .2, .006), (-.55, y - .01, .317), 'steel', bevel=.002)        # evier
+        box((.25, .14, .004), (-.55, y - .015, .321), 'graphite', bevel=0)
+        rod((-.55, y + .12, .31), (-.55, y + .12, .43), .01, 'steel')
+        rod((-.55, y + .12, .43), (-.55, y + .02, .43), .01, 'steel')
+        x = -w / 2 + w * 5.5 / 8                      # plaques, au-dessus du four
+        box((.3, .26, .006), (x, y - .005, .318), 'black', bevel=.002)
+        for dx in (-.07, .07):
+            cyl(.05, .003, (x + dx, y - .01, .323), 'graphite', bevel=0)
+        cyl(.06, .075, (x - .07, y - .01, .362), 'red', bevel=.006)
+        cyl(.062, .01, (x - .07, y - .01, .404), 'steel', bevel=.002)
+        with group((.02, y + .02, .315)):             # machine a cafe
+            box((.2, .16, .19), (0, 0, .1), 'graphite', bevel=.014)
+            box((.13, .05, .07), (0, -.07, .07), 'black', bevel=.004)
+        with group((-1.06, y + .04, .315)):
+            plant(.24, 'yellow', 9, 34, .045)
+    with group((-side * .3, .46, 0)):                 # ilot et tabourets
+        box((1.36, .4, .3), (0, 0, .15), 'olive_d', bevel=.008)
+        box((1.46, .52, .028), (0, -.03, .314), 'white', bevel=.008)
+        ball(.12, (-.36, .0, .345), 'wood_m', scale=(1, 1, .5))
+        for dx, dy, c in ((-.05, .02, 'red'), (.05, .04, 'orange'), (0, -.03, 'mint')):
+            ball(.042, (-.36 + dx, dy, .395), c)
+        for x, c in ((.14, 'white'), (.3, 'coral')):
+            with group((x, -.04, .33)):
+                mug(c)
+        for x, c in ((-.46, 'coral'), (0, 'yellow'), (.46, 'sky_b')):
+            with group((x, -.4, 0)):
+                stool(c, .2)
+    with group((side * .16, -.92, 0)):                # grande table
+        box((1.7, .52, .028), (0, 0, .255), 'wood_l', bevel=.01)
+        for s in (-1, 1):
+            box((.06, .38, .24), (s * .62, 0, .12), 'wood_m', bevel=.006)
+        for i in range(4):
+            for back, a in ((.38, 0), (-.38, PI)):
+                with group((-.6 + i * .4, back, 0), a, 1.15):
+                    simple_chair('white' if (i + (a > 0)) % 3 else 'coral')
+        with group((0, .02, .27)):
+            plant(.2, 'white', 9, 37, .04)
+        for x, y_, c in ((-.5, -.12, 'cream'), (.46, .1, 'sky_b'), (-.36, .13, 'cream')):
+            cyl(.07, .012, (x, y_, .278), c, bevel=.003)
 
 
 # ------------------------------------------------------------------- garage
@@ -974,23 +1017,6 @@ def steel_shelf(w=.8, h=.85):
             x += ww + .02
 
 
-def workbench(w=.95):
-    box((w, .28, .035), (0, 0, .28), 'wood_l', bevel=.006)
-    for a in (-1, 1):
-        for b in (-1, 1):
-            box((.035, .035, .265), (a * (w / 2 - .04), b * .11, .132), 'wood_m', bevel=.003)
-    box((w - .08, .22, .02), (0, 0, .09), 'wood_m', bevel=.003)
-    with group((.24, 0, .1), .2):
-        carton(.2, .16, .12)
-    box((.2, .1, .07), (-.25, .02, .335), 'red', bevel=.01)      # caisse a outils
-    rod((-.32, .02, .385), (-.18, .02, .385), .007, 'black')
-    with group((.05, .03, .298), .1):                            # vieux PC
-        box((.17, .13, .15), (0, 0, .085), 'cream', bevel=.014)
-        box((.125, .004, .095), (0, -.066, .095), 'glow:#7dffb0:1.1', bevel=0)
-    with group((.33, -.02, .298)):
-        mug('yellow')
-
-
 def pegboard():
     box((.85, .015, .36), (0, 0, 0), 'wood_m', bevel=.003)
     for i, (x, c) in enumerate(((-.32, 'red'), (-.2, 'steel'), (-.08, 'yellow'), (.06, 'steel'), (.2, 'blue'), (.32, 'steel'))):
@@ -1011,6 +1037,77 @@ def bike():
         rod((a[0], 0, a[1]), (b[0], 0, b[1]), .009, 'coral')
     rod((.13, -.055, .335), (.13, .055, .335), .007, 'black')
     box((.085, .035, .016), (-.082, 0, .312), 'black', bevel=.007)
+
+
+def front_door(w=.92, h=.76):
+    """Porte d'entree vitree a deux battants (plan XZ, face -Y), centree en bas a l'origine."""
+    box((w, .012, h), (0, .03, h / 2), 'glow:#33476b:.8', bevel=0)
+    box((w, .01, h * .36), (0, .024, h * .18), 'glow:#ffcf8f:.55', bevel=0)              # le hall eclaire
+    for x, t in ((-w / 2, .05), (w / 2, .05), (0, .034), (-w / 2 + .05, .022), (w / 2 - .05, .022)):
+        box((t, .06, h), (x, .0, h / 2), 'black', bevel=.004)
+    for z, t in ((h, .05), (h * .16, .03), (.012, .024)):
+        box((w + .05, .06, t), (0, 0, z), 'black', bevel=.004)
+    for s in (-1, 1):                                 # poignees
+        rod((s * .055, -.05, h * .34), (s * .055, -.05, h * .66), .011, 'gold')
+        for z in (.36, .64):
+            rod((s * .055, -.05, h * z), (s * .055, -.02, h * z), .007, 'gold')
+
+
+def elevator(w=.78, h=.76):
+    """Portes d'ascenseur sur le palier : l'entree d'un etage (plan XZ, face -Y)."""
+    box((w + .12, .05, h + .07), (0, .01, (h + .07) / 2), 'graphite', bevel=.006)
+    for s in (-1, 1):
+        box((w / 2 - .008, .03, h - .02), (s * w / 4, -.012, h / 2), 'mist', bevel=.004)
+        for i in range(4):                            # metal brosse
+            box((.004, .004, h - .08), (s * (.07 + i * .08), -.028, h / 2), 'mist_d', bevel=0)
+    box((.16, .012, .05), (0, -.02, h + .034), 'black', bevel=.003)
+    box((.03, .004, .022), (0, -.028, h + .034), 'glow:#ffb066:4', bevel=0)
+    box((.05, .014, .1), (w / 2 + .13, .0, h * .5), 'steel', bevel=.004)                 # bouton d'appel
+    ball(.012, (w / 2 + .13, -.01, h * .52), 'glow:#ffd38a:4', scale=(1, .5, 1))
+
+
+def wall_text(s, h, m):
+    """Lettres accrochees au mur, centrees a l'origine."""
+    o = text(s, h, (0, 0, -h / 2), m)
+    o.data.align_x, o.data.extrude = 'CENTER', .004
+    o.rotation_euler = (PI / 2, 0, 0)
+
+
+def exit_sign():
+    box((.34, .03, .1), (0, 0, 0), 'cap_g', bevel=.006)
+    with group((0, -.018, 0)):
+        wall_text('SORTIE', .04, 'glow:#ffffff:2')
+
+
+def neon(s, light, h=.13):
+    """Enseigne au neon sur sa plaque."""
+    box((h * len(s) * .95 + .1, .014, h + .14), (0, .004, 0), 'charcoal', bevel=.006)
+    with group((0, -.016, 0)):
+        wall_text(s, h, f'glow:{light}:3.2')
+
+
+def clock(r=.1):
+    cyl(r, .02, (0, 0, 0), 'black', rot=(PI / 2, 0, 0))
+    cyl(r * .86, .006, (0, -.011, 0), 'white', rot=(PI / 2, 0, 0), bevel=0)
+    rod((0, -.017, 0), (r * .3, -.017, r * .42), .006, 'black')
+    rod((0, -.017, 0), (-r * .5, -.017, r * .42), .004, 'coral')
+
+
+def sconce():
+    """Applique murale : eclaire le mur vers le haut et vers le bas."""
+    cyl(.035, .15, (0, -.045, 0), 'black')
+    for s in (-1, 1):
+        cyl(.03, .006, (0, -.045, s * .076), 'glow:#ffdfae:6', bevel=0)
+    lamp((0, -.09, .12), .5, radius=.04)
+
+
+def green_wall(w=.7, h=.46, seed=1):
+    """Tableau vegetal : mousses et feuillages dans un cadre."""
+    r = random.Random(seed)
+    box((w, .03, h), (0, 0, 0), 'wood_d', bevel=.005)
+    for i in range(int(w * h * 260)):
+        x, z = r.uniform(-w / 2 + .05, w / 2 - .05), r.uniform(-h / 2 + .05, h / 2 - .05)
+        ball(r.uniform(.022, .05), (x, -.02, z), r.choice(('leaf', 'leaf_d', 'foliage', 'mint', 'leaf')), scale=(1, .5, 1))
 
 
 def garage_door(w=1.7, h=.95):

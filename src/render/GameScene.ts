@@ -14,7 +14,7 @@ import { IsoProjection } from './projection/IsoProjection';
 import { preloadSprites } from './sprites';
 import { AI_W, CANVAS, COLORS, computeBoardLayout, DPR, HUD_BOT_H, HUD_TOP_H, LABEL_FONT, PLAYER_W } from './theme';
 import { ZoneRenderer } from './ZoneRenderer';
-import { poleAt } from '../core/office';
+import { areaAt } from '../core/office';
 import type { GridPos, OfficeLevel } from '../core/types';
 
 /** Au-delà, les sprites pré-rendus deviennent flous. */
@@ -212,7 +212,7 @@ export class GameScene extends Phaser.Scene {
     return new IsoProjection(l.originX, l.originY, l.tileWidth, l.tileHeight, l.itemWidth);
   }
 
-  /** Point ÉCRAN → case d'un pôle (personnage d'abord, sinon le sol), ou null. */
+  /** Point ÉCRAN → case utilisable (personnage d'abord, sinon le sol), ou null. */
   private pickTile(screenX: number, screenY: number): GridPos | null {
     const world = this.cameras.main.getWorldPoint(screenX, screenY);
     const { floor } = this;
@@ -220,7 +220,7 @@ export class GameScene extends Phaser.Scene {
       floor,
       ...this.projection.screenToTile(world.x, world.y),
     };
-    return poleAt(this.state.office, pos) ? pos : null; // rien à faire dans les allées
+    return areaAt(this.state.office, pos) ? pos : null; // rien à faire dans le passage
   }
 
   private setupCameraInput(): void {
@@ -348,7 +348,7 @@ export class GameScene extends Phaser.Scene {
     const selected = this.controller.selectedEmployeeId;
     const zoom = this.cameras.main.zoom;
     const { floor } = this;
-    this.board.sync(this.state, floor, this.projection, this.hoveredTile, selected, deltaMs);
+    this.board.sync(this.state, floor, this.projection, this.hoveredTile, selected, this.hud.preview, deltaMs);
     this.zones.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
     this.amenities.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
     this.employeesR.sync(this.state, floor, this.projection, zoom, this.hoveredTile, selected, deltaMs);
@@ -357,7 +357,7 @@ export class GameScene extends Phaser.Scene {
     // Du concurrent, on voit son dernier étage : sa tour grandit avec lui.
     const top = this.aiState.office.floors - 1;
 
-    this.aiBoard.sync(this.aiState, top, this.aiProjection, null, null, deltaMs);
+    this.aiBoard.sync(this.aiState, top, this.aiProjection, null, null, [], deltaMs);
     this.aiZones.sync(this.aiState, top, this.aiProjection, 1, null, deltaMs);
     this.aiAmenities.sync(this.aiState, top, this.aiProjection, 1, null, deltaMs);
     this.aiEmployeesR.sync(this.aiState, top, this.aiProjection, 1, null, null, deltaMs);
