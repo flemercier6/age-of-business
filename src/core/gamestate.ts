@@ -13,6 +13,8 @@ export interface Flags {
    *  jusqu'à balance.product.upgrades.length. Chaque palier acquis ajoute son
    *  bonus au revenu par versement (cumulatif). */
   mvpUpgradeLevel: number;
+  /** Nouvelles versions du produit déjà sorties : chacune fait venir des clients toute seule. */
+  versions: number;
 }
 
 /** Coups bas dont l'effet dure un moment. */
@@ -47,7 +49,7 @@ export interface GameState {
   flags: Flags;
   /** CASH reçu par client à chaque versement (défini au choix du MVP, 0 avant). */
   mvpRevenuePerPayment: number;
-  /** Progression fractionnaire vers le prochain client acquis (Sales). */
+  /** Progression fractionnaire vers le prochain client acquis. */
   clientAccrual: number;
   /** Temps écoulé dans le cycle de facturation courant (secondes). */
   billingTimerSec: number;
@@ -92,7 +94,7 @@ export function createInitialState(balance: Balance): GameState {
     departures: [],
     clients: [],
     resources: { cash: balance.resources.startingCash, tech: 0, brand: 0 },
-    flags: { mvpLaunched: false, mvpUpgradeLevel: 0 },
+    flags: { mvpLaunched: false, mvpUpgradeLevel: 0, versions: 0 },
     mvpRevenuePerPayment: 0,
     clientAccrual: 0,
     billingTimerSec: 0,

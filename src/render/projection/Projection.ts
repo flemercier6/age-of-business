@@ -17,7 +17,7 @@ export interface Projection {
   readonly tileHeight: number;
   /**
    * Unité de taille (px) de ce qui est posé sur les cases : mobilier, employés,
-   * étiquettes, pièce. Une case peut être plus étroite qu'elle (voir CELL).
+   * étiquettes. Un peu plus grande qu'une case (voir ITEM_K, tools/art/render.py).
    */
   readonly itemWidth: number;
 

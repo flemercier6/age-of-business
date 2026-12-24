@@ -18,6 +18,10 @@ export interface GridPos extends TilePos {
 /** Les départements, donc les pôles des locaux. Les RH n'ont le leur que dans l'immeuble. */
 export type ZoneType = 'engineering' | 'marketing' | 'sales' | 'hr';
 
+/** Les trois moteurs de clients, donc les trois façons de gagner : chacun est porté par un pôle. */
+export type Engine = Exclude<ZoneType, 'hr'>;
+export const ENGINES: readonly Engine[] = ['sales', 'marketing', 'engineering'];
+
 /**
  * Orientation d'un poste, en quarts de tour : 0 = face au bas-gauche de l'écran,
  * 1 = bas-droite, 2 = haut-droite, 3 = haut-gauche. Purement cosmétique.
@@ -41,6 +45,9 @@ export type AmenityType =
 
 /** Les locaux : le garage, puis un immeuble dont on achète les étages un par un. */
 export type OfficeLevel = 'garage' | 'office';
+
+/** Plan d'un étage : dans l'immeuble, il porte le nom du pôle qui a la grande salle. */
+export type FloorPlan = 'garage' | Engine;
 
 /** Imprévus qui frappent les deux entreprises en même temps (voir incident.ts). */
 export type IncidentType = 'outage' | 'badBuzz' | 'headhunter' | 'audit' | 'priceWar' | 'boom';

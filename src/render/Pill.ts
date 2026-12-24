@@ -4,7 +4,7 @@ import { COLORS, DPR, LABEL_FONT } from './theme';
 
 /** Taille de police (à l'écran) d'une étiquette, selon la taille affichée du mobilier. */
 export const pillFontSize = (itemWidth: number, zoom: number): number =>
-  Phaser.Math.Clamp(itemWidth * zoom * 0.07, 9 * DPR, 13 * DPR);
+  Phaser.Math.Clamp(itemWidth * zoom * 0.056, 9 * DPR, 13 * DPR);
 
 /**
  * Étiquette blanche arrondie posée au-dessus d'un poste. Elle s'ouvre par le

@@ -19,7 +19,7 @@ export function incidentForecast(type: IncidentType, s: GameState, b: Balance): 
   const cfg = b.incidents;
   switch (type) {
     case 'outage':
-      return `Ni ventes ni versements pendant ${Math.round(outageSec(s, b))} s. Chaque Engineering occupé raccourcit la panne.`;
+      return `Ni nouveaux clients ni versements pendant ${Math.round(outageSec(s, b))} s. Chaque Engineering occupé raccourcit la panne.`;
     case 'badBuzz':
       return `Il vous coûterait ${plural(Math.round(s.clients.length * badBuzzLoss(s, b)), 'client')}. La BRAND vous protège.`;
     case 'headhunter':
@@ -29,7 +29,7 @@ export function incidentForecast(type: IncidentType, s: GameState, b: Balance): 
     case 'priceWar':
       return `Versements en baisse pendant ${cfg.priceWar.durationSec} s. Chaque amélioration du MVP limite la baisse.`;
     case 'boom':
-      return `Vos Sales iront ${percent(cfg.boom.salesBonus)} plus vite pendant ${cfg.boom.durationSec} s.`;
+      return `Vos clients arriveront ${percent(cfg.boom.clientsBonus)} plus vite pendant ${cfg.boom.durationSec} s.`;
   }
 }
 
@@ -37,7 +37,7 @@ export function incidentForecast(type: IncidentType, s: GameState, b: Balance): 
 export function incidentOutcome({ type, impact }: NonNullable<Race['lastIncident']>): string {
   switch (type) {
     case 'outage':
-      return `Plus de ventes ni de versements pendant ${impact} s.`;
+      return `Ni nouveaux clients ni versements pendant ${impact} s.`;
     case 'badBuzz':
       return impact > 0 ? `${plural(impact, 'client')} en moins.` : 'Votre BRAND vous a protégé.';
     case 'headhunter':
@@ -47,6 +47,6 @@ export function incidentOutcome({ type, impact }: NonNullable<Race['lastIncident
     case 'priceWar':
       return impact > 0 ? `Vos clients paient ${impact}\u00a0% de moins.` : 'Votre produit tient ses prix.';
     case 'boom':
-      return `Vos Sales vont ${impact}\u00a0% plus vite.`;
+      return `Vos clients arrivent ${impact}\u00a0% plus vite.`;
   }
 }

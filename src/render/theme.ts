@@ -1,5 +1,5 @@
 import type { EmployeeProfile, OfficeLevel, Rotation, ZoneType } from '../core/types';
-import { CELL, ROOM_BOUNDS } from './spriteManifest';
+import { ITEM_K, ROOM_BOUNDS } from './spriteManifest';
 
 /**
  * Constantes PUREMENT visuelles (couleurs, tailles, mise en page écran).
@@ -36,8 +36,8 @@ const r = (ref / 760) * DPR;
 
 export const LAYOUT = {
   margin: Math.max(6 * DPR, Math.round(12 * r)),
-  /** Largeur maximale d'une case du bureau, l'unité de taille du mobilier. */
-  maxItem: Math.max(40 * DPR, Math.round(250 * r)),
+  /** Largeur maximale d'une case. */
+  maxTile: Math.max(40 * DPR, Math.round(212 * r)),
   /** Hauteur du banc (employés non assignés), au-dessus du footer. */
   benchHeight: Math.max(58 * DPR, Math.round(84 * r)),
   benchSlot: Math.max(38 * DPR, Math.round(58 * r)),
@@ -146,16 +146,15 @@ export function computeBoardLayout(level: OfficeLevel, availableWidth: number) {
   const availW = availableWidth - LAYOUT.margin * 2;
   const availH = CANVAS.height - HUD_BOT_H - LAYOUT.benchHeight - LAYOUT.margin - top;
 
-  const fit = Math.min(LAYOUT.maxItem, availW / (b.right - b.left), availH / (b.bottom - b.top));
-  const tileHeight = Math.max(16, Math.floor((fit * CELL[level]) / 2));
+  const fit = Math.min(LAYOUT.maxTile, availW / (b.right - b.left), availH / (b.bottom - b.top));
+  const tileHeight = Math.max(16, Math.floor(fit / 2));
   const tileWidth = tileHeight * 2;
-  const itemWidth = tileWidth / CELL[level];
 
   return {
     tileWidth,
     tileHeight,
-    itemWidth,
-    originX: Math.round(availableWidth / 2 - ((b.left + b.right) / 2) * itemWidth),
-    originY: Math.round(top + availH / 2 - ((b.top + b.bottom) / 2) * itemWidth),
+    itemWidth: tileWidth * ITEM_K,
+    originX: Math.round(availableWidth / 2 - ((b.left + b.right) / 2) * tileWidth),
+    originY: Math.round(top + availH / 2 - ((b.top + b.bottom) / 2) * tileWidth),
   };
 }

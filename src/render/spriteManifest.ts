@@ -1,23 +1,23 @@
 // GENERE par tools/art/render.py - ne pas editer a la main.
 // ax/ay : position du centre de la case dans le sprite (0..1).
-// size  : cote du sprite, en largeurs de case.
+// size  : cote du sprite, en largeurs de case (voir ITEM_K pour ce qui se pose dessus).
 export const SPRITES = {
-  amenity_amphi_0: { ax: 0.50000, ay: 0.56647, size: 2.76364 },
-  amenity_amphi_1: { ax: 0.50000, ay: 0.56647, size: 2.76364 },
+  amenity_amphi_0: { ax: 0.50000, ay: 0.56285, size: 2.33846 },
+  amenity_amphi_1: { ax: 0.50000, ay: 0.56285, size: 2.33846 },
   amenity_arcade_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
   amenity_arcade_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
   amenity_coffee_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
   amenity_coffee_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
-  amenity_kitchen_0: { ax: 0.50000, ay: 0.55628, size: 2.17600 },
-  amenity_kitchen_1: { ax: 0.50000, ay: 0.55628, size: 2.17600 },
-  amenity_lounge_0: { ax: 0.50000, ay: 0.55628, size: 2.17600 },
-  amenity_lounge_1: { ax: 0.50000, ay: 0.55628, size: 2.17600 },
+  amenity_kitchen_0: { ax: 0.50000, ay: 0.55628, size: 1.95840 },
+  amenity_kitchen_1: { ax: 0.50000, ay: 0.55628, size: 1.95840 },
+  amenity_lounge_0: { ax: 0.50000, ay: 0.55628, size: 1.95840 },
+  amenity_lounge_1: { ax: 0.50000, ay: 0.55628, size: 1.95840 },
   amenity_meetingRoom_0: { ax: 0.50000, ay: 0.55331, size: 1.49333 },
   amenity_meetingRoom_1: { ax: 0.50000, ay: 0.55331, size: 1.49333 },
   amenity_phoneBox_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
   amenity_phoneBox_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
-  amenity_pingPong_0: { ax: 0.50000, ay: 0.55331, size: 1.49333 },
-  amenity_pingPong_1: { ax: 0.50000, ay: 0.55331, size: 1.49333 },
+  amenity_pingPong_0: { ax: 0.50000, ay: 0.55331, size: 1.34400 },
+  amenity_pingPong_1: { ax: 0.50000, ay: 0.55331, size: 1.34400 },
   amenity_servers_0: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
   amenity_servers_1: { ax: 0.50000, ay: 0.57961, size: 1.00000 },
   back_engineering_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
@@ -29,8 +29,10 @@ export const SPRITES = {
   back_sales_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   back_sales_3: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   build: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
-  carpet_garage: { ax: 0.50000, ay: 0.54692, size: 2.10105 },
-  carpet_office: { ax: 0.54126, ay: 0.36362, size: 6.05955 },
+  carpet_engineering: { ax: 0.54126, ay: 0.36362, size: 6.05955 },
+  carpet_garage: { ax: 0.50000, ay: 0.51937, size: 2.50705 },
+  carpet_marketing: { ax: 0.54126, ay: 0.36362, size: 6.05955 },
+  carpet_sales: { ax: 0.54126, ay: 0.36362, size: 6.05955 },
   chair_engineering_0: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   chair_engineering_1: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   chair_engineering_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
@@ -131,13 +133,13 @@ export const SPRITES = {
   desk_sales_1: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   desk_sales_2: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   desk_sales_3: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
-  outside_garage: { ax: 0.50000, ay: 0.51540, size: 6.40000 },
+  outside_garage: { ax: 0.50000, ay: 0.50639, size: 7.60000 },
   outside_office: { ax: 0.52315, ay: 0.42348, size: 10.80000 },
   prop_engineering: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_hr: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_marketing: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_sales: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
-  room_garage: { ax: 0.50000, ay: 0.54692, size: 2.10105 },
+  room_garage: { ax: 0.50000, ay: 0.51937, size: 2.50705 },
   room_loft: { ax: 0.54126, ay: 0.36362, size: 6.05955 },
   room_office: { ax: 0.54126, ay: 0.36362, size: 6.05955 },
   room_studio: { ax: 0.54126, ay: 0.36362, size: 6.05955 },
@@ -156,14 +158,14 @@ export const SEATS = [
   { dx: 0.0816, dy: -0.0075 },
 ] as const;
 
-// Cote d'une case dans chaque bureau ; 1 = l'unite de toutes les tailles ci-dessus.
-export const STOREY = 0.6797; // hauteur d'un etage a l'ecran, en largeurs de case
+// Taille du mobilier et des employes par rapport a leur case, dans tous les locaux.
+export const ITEM_K = 1.25;
 
-export const CELL = { garage: 0.8, office: 1.0 } as const;
+export const STOREY = 0.6797; // hauteur d'un etage a l'ecran, en largeurs de case
 
 // Emprise de chaque piece (murs compris) autour du centre de la case (0,0),
 // en largeurs de case : sert a la cadrer a l'ecran.
 export const ROOM_BOUNDS = {
-  garage: { left: -1.0350, right: 1.0350, top: -0.9651, bottom: 0.7680 },
+  garage: { left: -1.2350, right: 1.2350, top: -1.0151, bottom: 0.9180 },
   office: { left: -3.2350, right: 2.7350, top: -1.0151, bottom: 2.6680 },
 } as const;

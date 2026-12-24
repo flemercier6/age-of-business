@@ -4,19 +4,19 @@ import { createEmployee, type Employee } from './employee';
 import type { GameState, LastingEffect } from './gamestate';
 import {
   amenityCashCostPerSec,
-  brandSalesMultiplier,
   chargesPerSec,
+  deskOutput,
   divertedShare,
   effectiveRevenuePerPayment,
   expectedStaySec,
+  growth,
   hrCoverage,
   hrOutput,
   legalFeesPerSec,
+  marketingCashCostPerSec,
   moodOf,
-  poleOutput,
   recruitBlocker,
   recruits,
-  salesDrag,
 } from './selectors';
 import type { EmployeeProfile } from './types';
 import type { Zone } from './zone';
@@ -30,49 +30,26 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   if (s.gameOver || s.paused) return;
 
   const r = s.resources;
-  let clientAccrualThisTick = 0;
-  const down = s.effects.outage > 0; // panne : ni ventes, ni versements
-  const demand = (s.effects.boom > 0 ? 1 + b.incidents.boom.salesBonus : 1) * (1 - salesDrag(s, b));
+  const down = s.effects.outage > 0; // panne : ni clients, ni versements
 
-  // 1) Construction des zones en cours, puis production.
+  // 1) Construction des zones en cours, puis production de TECH et de BRAND.
   for (const zone of s.zones) {
-    if (zone.buildSecondsRemaining > 0) {
-      zone.buildSecondsRemaining = Math.max(0, zone.buildSecondsRemaining - dt);
-      continue; // zone pas encore opérationnelle
-    }
-    if (zone.assignedEmployeeId === null) continue;
-
-    const emp = s.employees.find((e) => e.id === zone.assignedEmployeeId);
-    const prodMult = (emp?.productionMultiplier ?? 1) * poleOutput(s, zone.type, zone.pos.floor, b);
-
-    switch (zone.type) {
-      case 'engineering': {
-        r.tech += b.zones.engineering.techPerSec * prodMult * dt;
-        break;
-      }
-      case 'marketing': {
-        r.cash -= b.zones.marketing.cashCostPerSec * dt;
-        if (s.effects.smear > 0) break; // les faux avis couvrent les campagnes
-        r.brand = Math.min(b.brand.max, r.brand + b.zones.marketing.brandPerSec * prodMult * dt);
-        break;
-      }
-      case 'sales': {
-        // Sales n'acquiert des clients qu'après le lancement du MVP.
-        if (!s.flags.mvpLaunched || down) break;
-        clientAccrualThisTick +=
-          b.zones.sales.baseClientsPerSec * prodMult * brandSalesMultiplier(s, b) * demand * dt;
-        break;
-      }
-    }
+    zone.buildSecondsRemaining = Math.max(0, zone.buildSecondsRemaining - dt);
+    const output = deskOutput(s, zone, b);
+    if (zone.type === 'engineering') r.tech += b.zones.engineering.techPerSec * output * dt;
+    // Les faux avis couvrent les campagnes.
+    if (zone.type === 'marketing' && s.effects.smear === 0) r.brand += b.zones.marketing.brandPerSec * output * dt;
   }
+  r.cash -= marketingCashCostPerSec(s, b) * dt;
 
   // 2) Usure de la Brand : proportionnelle au stock, donc chaque Marketing la
   //    stabilise à un niveau donné au lieu de la faire grimper sans fin.
   r.brand -= r.brand * b.brand.erosionPerSec * dt;
 
-  // 3) Acquisition de clients : on accumule la fraction puis on crée des
-  //    clients ENTIERS. Chaque nouveau client tire son nombre de versements.
-  s.clientAccrual += clientAccrualThisTick;
+  // 3) Acquisition de clients, les trois moteurs ensemble : on accumule la fraction puis on
+  //    crée des clients ENTIERS. Chaque nouveau client tire son nombre de versements.
+  const { sales, marketing, engineering } = growth(s, b);
+  s.clientAccrual += (sales + marketing + engineering) * dt;
   const diverted = divertedShare(s, b);
   while (s.clientAccrual >= 1) {
     s.clientAccrual -= 1;

@@ -39,7 +39,7 @@ interface Seated {
 
 /** Sous cette largeur à l'écran (itemWidth × zoom), les étiquettes se gêneraient : on ne
  *  garde que celles du personnage survolé ou sélectionné. */
-const MIN_TILE_FOR_LABELS = 118 * DPR;
+const MIN_TILE_FOR_LABELS = 148 * DPR;
 
 /**
  * Dessine les employés :

@@ -3,7 +3,7 @@ import { spotsThrough, type Amenity, type AmenityRotation, type Spot } from './a
 import type { Employee } from './employee';
 import type { GameState, LastingAttack } from './gamestate';
 import { areaAt, poleAt, type Area } from './office';
-import { posEquals, type AmenityType, type AttackType, type EmployeeProfile, type GridPos, type ZoneType } from './types';
+import { posEquals, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from './types';
 import type { Zone } from './zone';
 
 /** Burn rate = somme des salaires/sec (assignés ou non). */
@@ -24,12 +24,37 @@ export function marketingCashCostPerSec(s: GameState, b: Balance): number {
 
 /** Multiplicateur apporté par la BRAND à l'acquisition de tous les Sales (1 = aucun effet). */
 export function brandSalesMultiplier(s: GameState, b: Balance): number {
-  return 1 + s.resources.brand * b.zones.sales.brandMultiplierPerBrand;
+  const { brandMultiplierPerBrand, brandForMaxBonus } = b.zones.sales;
+  return 1 + Math.min(s.resources.brand, brandForMaxBonus) * brandMultiplierPerBrand;
 }
 
-/** Bonus d'acquisition apporté par UN Marketing (production ×1), une fois la BRAND stabilisée. */
-export function marketingSalesBonus(b: Balance): number {
-  return (b.zones.marketing.brandPerSec / b.brand.erosionPerSec) * b.zones.sales.brandMultiplierPerBrand;
+/** Production d'un poste, 1 = un Manager sans aménagement ; 0 s'il est vide ou en travaux. */
+export function deskOutput(s: GameState, zone: Zone, b: Balance): number {
+  const e = zone.buildSecondsRemaining > 0 ? undefined : s.employees.find((x) => x.id === zone.assignedEmployeeId);
+  return e ? e.productionMultiplier * poleOutput(s, zone.type, zone.pos.floor, b) : 0;
+}
+
+/**
+ * Nouveaux clients par seconde, moteur par moteur. Les Sales vont les chercher un par un,
+ * la notoriété (BRAND) les fait venir, le produit les attire tout seul, version après
+ * version. Les trois s'ajoutent : on gagne en misant sur l'un d'eux, ou en les mélangeant.
+ */
+export function growth(s: GameState, b: Balance): Record<Engine, number> {
+  if (!s.flags.mvpLaunched || s.effects.outage > 0) return { sales: 0, marketing: 0, engineering: 0 };
+  const demand = s.effects.boom > 0 ? 1 + b.incidents.boom.clientsBonus : 1;
+  const { sales, marketing } = b.zones;
+  const selling = s.zones.reduce((sum, z) => sum + (z.type === 'sales' ? deskOutput(s, z, b) : 0), 0);
+  return {
+    sales: demand * selling * sales.baseClientsPerSec * brandSalesMultiplier(s, b) * (1 - salesDrag(s, b)),
+    marketing: demand * s.resources.brand * marketing.clientsPerSecPerBrand,
+    engineering: demand * s.flags.versions * b.product.versions.clientsPerSec,
+  };
+}
+
+/** TECH que coûte la prochaine version du produit. */
+export function versionCost(s: GameState, b: Balance): number {
+  const { techCost, techCostStep } = b.product.versions;
+  return techCost + techCostStep * s.flags.versions;
 }
 
 /** Nombre de clients actifs. */

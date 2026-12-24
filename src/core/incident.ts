@@ -52,6 +52,6 @@ export function applyIncident(s: GameState, type: IncidentType, b: Balance): num
       return Math.round(priceCut(s, b) * 100);
     case 'boom':
       s.effects.boom = cfg.boom.durationSec;
-      return Math.round(cfg.boom.salesBonus * 100);
+      return Math.round(cfg.boom.clientsBonus * 100);
   }
 }

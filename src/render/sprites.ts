@@ -13,17 +13,18 @@ export function addSprite(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, 
   return img;
 }
 
-/** Pose un sprite pour que son point d'ancrage au sol tombe sur (x, y). */
+/** Pose un sprite pour que son point d'ancrage au sol tombe sur (x, y). `unit` : `itemWidth` pour
+ *  le mobilier et les employés, `tileWidth` pour les locaux. */
 export function placeSprite(
   img: Phaser.GameObjects.Image,
   key: SpriteKey,
   x: number,
   y: number,
-  itemWidth: number,
+  unit: number,
 ): void {
   const m = SPRITES[key];
   if (img.texture.key !== key) img.setTexture(key);
-  img.setOrigin(m.ax, m.ay).setPosition(x, y).setDisplaySize(m.size * itemWidth, m.size * itemWidth);
+  img.setOrigin(m.ax, m.ay).setPosition(x, y).setDisplaySize(m.size * unit, m.size * unit);
 }
 
 type Profile = EmployeeProfile | 'cofounder';

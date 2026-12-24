@@ -53,7 +53,7 @@ export function protectionAdvice(type: AttackType, s: GameState, b: Balance): st
       return `${advice}${tempted > 0 ? ` : ${plural(tempted, 'recrue')} écoute${tempted > 1 ? 'raient' : 'rait'} son offre` : ''}`;
     }
     case 'brandBid':
-      return `Montez la BRAND : ${Math.floor(s.resources.brand)} sur ${b.brand.max}`;
+      return `Montez la BRAND : ${Math.floor(s.resources.brand)} sur ${cfg.brandBid.brandShield}`;
     case 'lawsuit':
       return `Améliorez le MVP : ${s.flags.mvpUpgradeLevel} sur ${b.product.upgrades.length}`;
     case 'smear':

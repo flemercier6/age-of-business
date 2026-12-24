@@ -149,13 +149,17 @@ export const BALANCE = {
       /** BRAND produite par seconde (se stabilise à brandPerSec / brand.erosionPerSec). */
       brandPerSec: 1 / 3,
       cashCostPerSec: 5,
+      /** Clients qui viennent d'eux-mêmes, par point de BRAND et par seconde. */
+      clientsPerSecPerBrand: 0.0043,
     },
     sales: {
       buildCost: 350,
       buildTimeSec: 35,
-      baseClientsPerSec: 1 / 30,
-      /** Bonus d'acquisition par point de BRAND, pour TOUS les Sales à la fois. */
+      baseClientsPerSec: 1 / 27,
+      /** Bonus d'acquisition par point de BRAND, pour TOUS les Sales à la fois... */
       brandMultiplierPerBrand: 0.025,
+      /** ... jusqu'à ce niveau de BRAND : au-delà, on les connaît déjà. */
+      brandForMaxBonus: 40,
     },
     /** RH : elles gardent l'équipe. Leur pôle n'existe que dans l'immeuble. */
     hr: {
@@ -195,50 +199,52 @@ export const BALANCE = {
       revenuePerPayment: 20,
     },
     /**
-     * Paliers d'amélioration du MVP — accessibles via le menu d'une zone
-     * Engineering (occupée OU en mode recrutement). Chaque palier coûte de la
-     * TECH et ajoute un BONUS PERMANENT et CUMULATIF au montant payé par
-     * chaque client à chaque versement, par-dessus le revenu du MVP choisi
-     * (SaaS ou AI). Un palier ne se débloque QUE si le précédent est validé,
-     * et il faut que le MVP soit déjà lancé.
+     * Paliers d'amélioration du MVP : chacun coûte de la TECH et ajoute un bonus permanent à ce
+     * que paie chaque client à chaque versement. Ils s'achètent dans l'ordre, MVP lancé.
      */
     upgrades: [
       { techCost: 80, revenuePerPaymentBonus: 2 },
       { techCost: 150, revenuePerPaymentBonus: 5 },
       { techCost: 250, revenuePerPaymentBonus: 10 },
     ],
+    /** Nouvelles versions, sans limite : chacune fait venir des clients toute seule, pour
+     *  toujours, et coûte `techCostStep` de plus que la précédente. */
+    versions: { techCost: 160, techCostStep: 45, clientsPerSec: 0.12 },
   },
 
   /** Réputation (BRAND). */
   brand: {
     /** Part de la BRAND qui s'use chaque seconde, avec ou sans Marketing. */
     erosionPerSec: 1 / 60,
-    /** Plafond de BRAND. */
-    max: 40,
   },
 
   /**
    * Les locaux. L'ESPACE vient d'eux : c'est le nombre de cases des pôles, chacune
    * prise par un poste ou par un aménagement.
    *
-   * `plan` : une chaîne par rangée, une lettre par case. Chaque case appartient
+   * `plans` : une chaîne par rangée, une lettre par case. Chaque case appartient
    * à un pôle et ne reçoit que des postes de ce pôle.
-   *   E = Engineering, M = Marketing, S = Sales, R = RH, . = allée (rien à construire)
+   *   E = Engineering, M = Marketing, S = Sales, R = RH, C = espace commun, à meubler
+   * Les zones se touchent, sans allée, et chacune forme un rectangle.
    * Les tapis sont des images pré-rendues : après une modification, relancer
-   * `tools/art/render.py room carpet` (il lit ce plan).
+   * `tools/art/render.py room carpet` (il lit ces plans).
    */
   offices: {
     garage: {
-      plan: ['SS', 'EM'],
+      plans: { garage: ['SS', 'EM'] },
       floors: [{ cash: 0, chargesPerSec: 0 }],
     },
     /**
-     * L'immeuble : on l'achète étage par étage, chacun avec le même plan. S, E, M, R : les pôles ;
-     * C : l'espace commun, à meubler ; point : le hall d'entrée et l'allée, toujours libres.
+     * L'immeuble : on l'achète étage par étage, en choisissant pour chacun le pôle qui a la
+     * grande salle. C'est là que se décide la stratégie.
      * `chargesPerSec` se paie en continu, même quand l'étage est vide.
      */
     office: {
-      plan: ['SSSSS', 'SSSSS', '.CCCC', '.CCCC', 'EE.MM', 'EE.RR'],
+      plans: {
+        sales: ['SSSSS', 'SSSSS', 'CCCCC', 'CCCCC', 'EEMMR', 'EEMMR'],
+        marketing: ['MMMMM', 'MMMMM', 'CCCCC', 'CCCCC', 'EESSR', 'EESSR'],
+        engineering: ['EEEEE', 'EEEEE', 'CCCCC', 'CCCCC', 'SSMMR', 'SSMMR'],
+      },
       /** Clients actifs à avoir pour quitter le garage. */
       clientsToMoveIn: 3,
       floors: [
@@ -276,8 +282,8 @@ export const BALANCE = {
     audit: { cashShare: 0.2 },
     /** Guerre des prix : baisse des versements, moins forte à chaque palier du MVP. */
     priceWar: { durationSec: 90, cut: 0.4, cutPerUpgrade: 0.1 },
-    /** Engouement pour le secteur : les Sales vont plus vite. */
-    boom: { durationSec: 60, salesBonus: 0.5 },
+    /** Engouement pour le secteur : les clients arrivent plus vite. */
+    boom: { durationSec: 60, clientsBonus: 0.5 },
   },
 
   /**
@@ -325,7 +331,7 @@ export const BALANCE = {
   /** Course contre le concurrent. */
   competition: {
     /** Premier à atteindre ce nombre de clients actifs simultanément gagne. */
-    winClients: 200,
+    winClients: 300,
     /** Niveau proposé à la première partie. */
     defaultLevel: 'normal',
     /**
@@ -336,10 +342,9 @@ export const BALANCE = {
      * - `cashReserve`         : CASH qu'il garde de côté, donc investi trop tard ;
      * - `followsPlayer`       : ne s'agrandit que si le joueur est déjà plus grand que lui ;
      * - `recruits`            : profil embauché d'ordinaire ;
-     * - `headOfs`             : prend des Head of pour ses Sales dès que sa BRAND suffit ;
-     * - `engineering`, `marketing`, `hr` : postes visés en tout au garage, puis avec 1, 2... étages ;
-     *                           les autres places vont aux Sales ;
-     * - `promotes`            : fait promouvoir ses Sales par les RH dès qu'il le peut ;
+     * - `headOfs`             : prend des Head of dans son pôle principal dès que sa BRAND suffit ;
+     * - `hr`                  : postes RH visés en tout au garage, puis avec 1, 2... étages ;
+     * - `promotes`            : fait promouvoir ses équipes par les RH dès qu'il le peut ;
      * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
      * - `teamBuildingBelow`   : humeur moyenne sous laquelle il offre un team building
      *                           (0 = il n'y pense jamais) ;
@@ -356,8 +361,6 @@ export const BALANCE = {
         followsPlayer: true,
         recruits: 'manager',
         headOfs: false,
-        engineering: [1, 1, 2],
-        marketing: [0, 0, 1, 2],
         hr: [0],
         promotes: false,
         upgrades: 2,
@@ -369,12 +372,10 @@ export const BALANCE = {
       },
       easy: {
         decisionIntervalSec: 10,
-        cashReserve: 3800,
+        cashReserve: 4700,
         followsPlayer: true,
         recruits: 'manager',
         headOfs: false,
-        engineering: [1, 1, 2],
-        marketing: [0, 1, 1, 2],
         hr: [0],
         promotes: false,
         upgrades: 2,
@@ -386,12 +387,10 @@ export const BALANCE = {
       },
       normal: {
         decisionIntervalSec: 6,
-        cashReserve: 2600,
+        cashReserve: 3000,
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
-        engineering: [1, 1, 3],
-        marketing: [0, 1, 2],
         hr: [0, 0, 1],
         promotes: true,
         upgrades: 3,
@@ -403,12 +402,10 @@ export const BALANCE = {
       },
       hard: {
         decisionIntervalSec: 2,
-        cashReserve: 1400,
+        cashReserve: 1600,
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
-        engineering: [1, 2, 3],
-        marketing: [0, 1, 3, 4, 5],
         hr: [0, 0, 1, 2],
         promotes: true,
         upgrades: 3,
@@ -424,8 +421,6 @@ export const BALANCE = {
         followsPlayer: false,
         recruits: 'manager',
         headOfs: true,
-        engineering: [1, 2, 4],
-        marketing: [0, 1, 3, 5, 6],
         hr: [0, 0, 1, 2, 3],
         promotes: true,
         upgrades: 3,
@@ -435,6 +430,17 @@ export const BALANCE = {
         attackEverySec: [140, 220],
         aimsAtWeakness: true,
       },
+    },
+    /**
+     * Les trois façons de grandir. Le concurrent en tire une au hasard à chaque partie. Son
+     * pôle principal a la grande salle de tous ses étages, et la remplit ; les nombres sont les
+     * postes d'appoint visés en tout au garage, puis avec 1, 2... étages.
+     * - `servers` : serveurs par poste d'Engineering, là où il a la grande salle.
+     */
+    strategies: {
+      sales: { sales: [1], engineering: [1, 1, 3], marketing: [0, 1, 2, 4, 5], servers: 0 },
+      marketing: { sales: [2], engineering: [1, 1, 3], marketing: [0, 1], servers: 0 },
+      engineering: { sales: [2, 4], engineering: [1], marketing: [0, 1, 2], servers: 0.5 },
     },
     /** Une dépense continue (Marketing, serveur) n'est lancée que si le revenu la
      *  couvre, ou si la caisse peut la payer pendant ce temps (secondes). */

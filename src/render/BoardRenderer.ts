@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/gamestate';
-import { areaAt } from '../core/office';
 import { amenityAt, zoneAt } from '../core/selectors';
 import { posEquals, type GridPos, type TilePos } from '../core/types';
 import type { Projection } from './projection/Projection';
@@ -56,12 +55,12 @@ export class BoardRenderer {
   ): void {
     const { level } = state.office;
     const origin = proj.tileToScreen({ row: 0, col: 0 });
-    const w = proj.itemWidth;
+    const w = proj.tileWidth;
     this.altitude = ease(this.altitude, floor, deltaMs, 180);
     placeSprite(this.outside, `outside_${level}`, origin.x, origin.y + this.altitude * STOREY * w, w);
     this.syncStoreys(origin, w);
     placeSprite(this.room, level === 'garage' ? 'room_garage' : FLOOR_ROOMS[floor % FLOOR_ROOMS.length], origin.x, origin.y, w);
-    placeSprite(this.carpet, `carpet_${level}`, origin.x, origin.y, w);
+    placeSprite(this.carpet, `carpet_${state.office.plans[floor]}`, origin.x, origin.y, w);
     this.carpet.setAlpha(CARPET_ALPHA[level]);
 
     this.marks.clear();
@@ -70,7 +69,6 @@ export class BoardRenderer {
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const pos = { floor, row, col };
-        if (!areaAt(state.office, pos)) continue; // passage
         const hovered = hoveredTile !== null && posEquals(hoveredTile, pos);
         const zone = zoneAt(state, pos);
         const amenity = zone ? undefined : amenityAt(state, pos);
@@ -101,31 +99,16 @@ export class BoardRenderer {
     });
   }
 
-  /** Place libre : quatre équerres sur le tapis ; au survol, dalle claire et « + ». */
+  /** Place libre : toute la case, bord à bord avec ses voisines ; au survol, dalle claire et « + ». */
   private drawFreeTile(proj: Projection, pos: TilePos, hovered: boolean): void {
     const g = this.marks;
-    // Décalée vers le fond : le nom du pôle est écrit sur le bord avant du tapis.
-    const { row, col } = { row: pos.row - 0.07, col: pos.col };
-    const c = proj.tileToScreen({ row, col });
-    const r = 0.31;
-    const poly = [
-      { row: row - r, col: col - r },
-      { row: row - r, col: col + r },
-      { row: row + r, col: col + r },
-      { row: row + r, col: col - r },
-    ].map((p) => proj.tileToScreen(p));
-
-    g.fillStyle(COLORS.floorMark, hovered ? 0.3 : 0.08);
+    const poly = proj.tilePolygon(pos);
+    g.fillStyle(COLORS.floorMark, hovered ? 0.3 : 0.07);
     g.fillPoints(poly, true);
-    g.lineStyle(Math.max(1, proj.tileWidth * 0.006), COLORS.floorMark, hovered ? 0.6 : 0.22);
+    g.lineStyle(Math.max(1.5, proj.tileWidth * 0.009), COLORS.floorMark, hovered ? 1 : 0.5);
     g.strokePoints(poly, true, true);
-    g.lineStyle(Math.max(1.5, proj.tileWidth * 0.013), COLORS.floorMark, hovered ? 1 : 0.7);
-    poly.forEach((p, i) => {
-      const prev = lerp(p, poly[(i + 3) % 4], 0.16);
-      const next = lerp(p, poly[(i + 1) % 4], 0.16);
-      g.strokePoints([prev, p, next], false, false);
-    });
     if (hovered) {
+      const c = proj.tileToScreen(pos);
       const mid = poly.map((p, i) => lerp(p, poly[(i + 1) % 4], 0.5));
       g.lineBetween(...this.segment(c, mid[0], mid[2]));
       g.lineBetween(...this.segment(c, mid[1], mid[3]));
@@ -133,14 +116,14 @@ export class BoardRenderer {
   }
 
   private segment(c: Pt, a: Pt, b: Pt): [number, number, number, number] {
-    const p = lerp(c, a, 0.24);
-    const q = lerp(c, b, 0.24);
+    const p = lerp(c, a, 0.16);
+    const q = lerp(c, b, 0.16);
     return [p.x, p.y, q.x, q.y];
   }
 
   /** Contour d'un rectangle de cases, rempli si `fill` > 0. */
   private drawOutline(proj: Projection, cells: TilePos[], color: number, alpha: number, fill = 0): void {
-    const r = 0.46;
+    const r = 0.5;
     const rows = cells.map((c) => c.row);
     const cols = cells.map((c) => c.col);
     const [top, bottom] = [Math.min(...rows) - r, Math.max(...rows) + r];

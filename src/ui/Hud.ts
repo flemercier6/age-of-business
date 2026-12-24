@@ -10,7 +10,6 @@ import {
   amenityBlocker,
   amenityPole,
   averageMood,
-  brandSalesMultiplier,
   canLaunchMvp,
   chargesPerSec,
   effectiveRevenuePerPayment,
@@ -21,7 +20,6 @@ import {
   hrCoverage,
   isBrandDecaying,
   isOccupied,
-  marketingSalesBonus,
   measureBlocker,
   moodLevel,
   moodOf,
@@ -44,9 +42,10 @@ import {
   suits,
   teamBuildingCost,
   usedSpace,
+  versionCost,
 } from '../core/selectors';
 import { loadLevel, saveLevel } from '../save';
-import type { AmenityType, AttackType, EmployeeProfile, GridPos, ZoneType } from '../core/types';
+import { ENGINES, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from '../core/types';
 import type { Zone } from '../core/zone';
 import { AMENITY_LABEL, amenityEffect } from './amenityText';
 import { ATTACK_LABEL, attackOutcome, attackRisk, MEASURE_LABEL, protectionAdvice } from './attackText';
@@ -171,7 +170,7 @@ export class Hud {
     this.btnMvp.addEventListener('click', () => (this.lastState?.flags.mvpLaunched ? this.openUpgrades() : this.openMvpModal()));
     this.btnProtect.addEventListener('click', () => this.openProtections());
     this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
-    this.btnExpand.addEventListener('click', () => this.dispatch({ kind: 'expand' }));
+    this.btnExpand.addEventListener('click', () => this.openFloorMenu());
     this.btnTeam.addEventListener('click', () => this.dispatch({ kind: 'teamBuilding' }));
     this.person = new PersonCard(controls, (kind, employeeId) => this.dispatch({ kind, employeeId }));
     this.btnRotate.addEventListener('click', () => {
@@ -285,16 +284,16 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
-  /** À quoi sert un pôle, ou l'espace commun. */
+  /** Ce que produit un pôle, sans dire comment s'en servir : au joueur de trouver sa stratégie. */
   private areaRole(s: GameState, area: Area): string {
     const { hr, marketing } = this.balance.zones;
     switch (area) {
       case 'engineering':
-        return 'Produit de la TECH, pour lancer puis améliorer le MVP.';
+        return 'Produit de la TECH.';
       case 'marketing':
-        return `Accélère tous vos Sales (+${Math.round(marketingSalesBonus(this.balance) * 100)} %), coûte ${marketing.cashCostPerSec}&nbsp;$/s.`;
+        return `Produit de la BRAND. Coûte ${marketing.cashCostPerSec}&nbsp;$/s par poste occupé.`;
       case 'sales':
-        return 'Acquiert des CLIENTS, une fois le MVP lancé.';
+        return 'Signe des CLIENTS, une fois le MVP lancé.';
       case 'hr':
         return `Un poste suit ${hr.recruitsPerDesk} recrues : leur moral s’use ${1 / (1 - hr.moodLossCut)} fois moins vite. Les RH remplacent aussi les départs, préparent les BSPCE, et permettent d’augmenter, de promouvoir ou de licencier.<br>Équipe suivie : ${percent(hrCoverage(s, this.balance))}`;
       case 'common':
@@ -416,11 +415,45 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
-  /** Paliers du MVP : chacun coûte de la TECH et augmente ce que rapporte chaque versement client. */
+  /** Achat d'un étage : le joueur choisit le pôle qui aura la grande salle. C'est là que se décide
+   *  sa stratégie, mais on ne le lui dit pas. */
+  openFloorMenu(): void {
+    const s = this.lastState;
+    const b = this.balance;
+    const next = s && nextFloor(s, b);
+    if (this.locked || !next) return;
+    const css: Record<string, string> = { S: 'sales', M: 'mkt', E: 'eng', R: 'hr', C: 'common' };
+    const { plans } = b.offices.office;
+    const options = ENGINES.map((engine) => {
+      const cells = plans[engine].flatMap((line) => [...line].map((letter) => `<i class="p-${css[letter]}"></i>`)).join('');
+      return `<button data-plan="${engine}" class="${POLE[engine].css}" ${expandBlocker(s, b) ? 'disabled' : ''}>
+        <span class="plan" style="grid-template-columns:repeat(${plans[engine][0].length},1fr)">${cells}</span>
+        <strong>Étage ${POLE[engine].label}</strong>
+      </button>`;
+    });
+    this.overlayEl.innerHTML = `
+      <div class="modal">
+        <h2>${floorsOwned(s) === 0 ? 'Entrer dans l’immeuble' : `Étage ${floorsOwned(s) + 1}`}</h2>
+        <p>${money(next.cash)}, puis ${next.chargesPerSec} $/s de charges. À qui donnez-vous la grande salle ? Le choix est définitif.</p>
+        <div class="options floor-menu">${options.join('')}<button id="floor-cancel">Annuler</button></div>
+      </div>
+    `;
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-plan]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.dispatch({ kind: 'expand', plan: btn.dataset.plan as Engine });
+        this.closeOverlay();
+      });
+    });
+    document.getElementById('floor-cancel')?.addEventListener('click', () => this.closeOverlay());
+    this.overlayEl.classList.add('active');
+  }
+
+  /** Dépenses de TECH une fois le MVP lancé. L'effet d'une version n'est pas dit : il se découvre. */
   openUpgrades(): void {
     const s = this.lastState;
     if (this.locked || !s) return;
     const { upgrades } = this.balance.product;
+    const cost = versionCost(s, this.balance);
     const level = s.flags.mvpUpgradeLevel;
     const tiers = upgrades.map((u, i) => {
       const status = i < level ? 'Acquis ✓' : i === level ? 'Acheter' : 'Verrouillé';
@@ -430,9 +463,15 @@ export class Hud {
     });
     this.overlayEl.innerHTML = `
       <div class="modal">
-        <h2>Améliorer le MVP</h2>
+        <h2>Améliorer le produit</h2>
         <p>Chaque client verse ${money(effectiveRevenuePerPayment(s, this.balance))}, toutes les ${this.balance.revenue.billingCycleSec} s.</p>
-        <div class="options">${tiers.join('')}<button id="upgrades-close">Fermer</button></div>
+        <div class="options">
+          <button id="release" class="zone-eng" ${s.resources.tech < cost ? 'disabled' : ''}>
+            Sortir la version ${s.flags.versions + 2} <span class="cost">${cost} TECH</span>
+          </button>
+          ${tiers.join('')}
+          <button id="upgrades-close">Fermer</button>
+        </div>
       </div>
     `;
     this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-tier]').forEach((btn) => {
@@ -440,6 +479,10 @@ export class Hud {
         this.dispatch({ kind: 'upgradeMvp' });
         this.openUpgrades();
       });
+    });
+    document.getElementById('release')?.addEventListener('click', () => {
+      this.dispatch({ kind: 'releaseVersion' });
+      this.openUpgrades();
     });
     document.getElementById('upgrades-close')?.addEventListener('click', () => this.closeOverlay());
     this.overlayEl.classList.add('active');
@@ -460,7 +503,7 @@ export class Hud {
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>Lancer le MVP</h2>
-        <p>Choisissez votre stratégie produit :</p>
+        <p>Quel produit lancez-vous ?</p>
         <div class="options">
           <button id="mvp-saas" ${canSaaS ? '' : 'disabled'}>
             <strong>MVP SaaS</strong>
@@ -555,11 +598,10 @@ export class Hud {
       techEl.className = 'value';
     }
 
-    // BRAND avec son effet sur les Sales, et une alerte quand plus aucun Marketing ne l'entretient.
+    // BRAND, avec une alerte quand plus aucun Marketing ne l'entretient.
     const brandEl = this.value('v-brand');
     const decaying = isBrandDecaying(s);
-    const salesBonus = Math.round((brandSalesMultiplier(s, b) - 1) * 100);
-    brandEl.textContent = `${s.resources.brand.toFixed(1)}${salesBonus > 0 ? ` +${salesBonus} %` : ''}${decaying ? ' ↓' : ''}`;
+    brandEl.textContent = `${s.resources.brand.toFixed(1)}${decaying ? ' ↓' : ''}`;
     brandEl.className = `value ${decaying ? 'warn' : ''}`;
 
     this.value('v-clients').textContent = `${s.clients.length}`;
@@ -608,8 +650,9 @@ export class Hud {
 
     const upgrade = b.product.upgrades[s.flags.mvpUpgradeLevel];
     if (s.flags.mvpLaunched) {
-      this.btnMvp.innerHTML = upgrade ? `Améliorer le MVP <span class="cost">${upgrade.techCost} TECH</span>` : 'MVP complet ✓';
-      this.btnMvp.disabled = blocked || !upgrade;
+      const cheapest = Math.min(versionCost(s, b), upgrade?.techCost ?? Infinity);
+      this.btnMvp.innerHTML = `Améliorer le produit <span class="cost">dès ${cheapest} TECH</span>`;
+      this.btnMvp.disabled = blocked;
     } else {
       this.btnMvp.innerHTML = 'Lancer le MVP';
       this.btnMvp.disabled = blocked || !canLaunchMvp(s, b);
@@ -688,7 +731,9 @@ export class Hud {
       .map((floor) => {
         const vacant = s.zones.filter((z) => z.pos.floor === floor && z.assignedEmployeeId === null && z.buildSecondsRemaining === 0).length;
         const badge = vacant > 0 ? `<span class="vacant" title="${plural(vacant, 'poste')} à pourvoir">${vacant}</span>` : '';
-        return `<button data-floor="${floor}" class="${floor === current ? 'picked' : ''}" aria-label="Étage ${floor + 1}">${floor + 1}${badge}</button>`;
+        const plan = s.office.plans[floor] as Engine;
+        const name = `Étage ${floor + 1} · ${POLE[plan].label}`;
+        return `<button data-floor="${floor}" class="${POLE[plan].css} ${floor === current ? 'picked' : ''}" aria-label="${name}" title="${name}">${floor + 1}${badge}</button>`;
       })
       .join('');
     if (html === this.shownFloors) return;

@@ -234,6 +234,14 @@ button .cost { color: var(--muted); float: right; }
 .start-menu button { display: flex; flex-direction: column; gap: 2px; }
 .start-menu small { color: var(--muted); font-size: 11px; }
 button.picked { border-color: var(--accent); }
+.floor-menu button[data-plan] { display: grid; grid-template-columns: 74px 1fr; gap: 12px; align-items: center; }
+.plan { display: grid; border: 1px solid var(--border); }
+.plan i { aspect-ratio: 1; opacity: 0.85; }
+.p-sales { background: var(--sales); }
+.p-mkt { background: var(--mkt); }
+.p-eng { background: var(--eng); }
+.p-hr { background: var(--hr); }
+.p-common { background: var(--border); }
 .modal p.note { margin: 10px 0 0; font-size: 11px; }
 
 .zone-eng   { border-left: 4px solid var(--eng); }

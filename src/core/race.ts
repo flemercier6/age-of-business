@@ -5,7 +5,7 @@ import { applyIncident, INCIDENTS } from './incident';
 import { attack, handOver, type AttackOutcome } from './rivalry';
 import { floorsOwned } from './selectors';
 import { tick } from './simulation';
-import type { AttackType, IncidentType } from './types';
+import { ENGINES, type AttackType, type Engine, type IncidentType } from './types';
 
 /**
  * Une partie : deux entreprises qui courent vers le même nombre de clients. Données
@@ -13,6 +13,8 @@ import type { AttackType, IncidentType } from './types';
  */
 export interface Race {
   level: RivalLevel;
+  /** Façon de grandir du concurrent, tirée au hasard. */
+  rivalPlan: Engine;
   player: GameState;
   rival: GameState;
   /** Temps écoulé depuis la dernière action du concurrent (secondes). */
@@ -31,6 +33,7 @@ export interface Race {
 export function createRace(level: RivalLevel, b: Balance): Race {
   return {
     level,
+    rivalPlan: ENGINES[Math.floor(Math.random() * ENGINES.length)],
     player: createInitialState(b),
     rival: createInitialState(b),
     rivalTimerSec: 0,
@@ -53,7 +56,7 @@ export function stepRace(race: Race, dt: number, b: Balance): void {
   const decisionSec = playbook(race.level, b).decisionIntervalSec;
   if (race.rivalTimerSec >= decisionSec) {
     race.rivalTimerSec -= decisionSec;
-    rivalDecide(rival, player, race.level, b);
+    rivalDecide(rival, player, race.level, race.rivalPlan, b);
   }
 
   stepRivalry(race, dt, b);

@@ -220,7 +220,7 @@ export class GameScene extends Phaser.Scene {
       floor,
       ...this.projection.screenToTile(world.x, world.y),
     };
-    return areaAt(this.state.office, pos) ? pos : null; // rien à faire dans le passage
+    return areaAt(this.state.office, pos) ? pos : null;
   }
 
   private setupCameraInput(): void {

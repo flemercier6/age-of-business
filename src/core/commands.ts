@@ -23,10 +23,11 @@ import {
   severance,
   suits,
   teamBuildingCost,
+  versionCost,
   zoneAt,
 } from './selectors';
 import { closeDesk, dismiss, recruitAt, sit } from './simulation';
-import type { AmenityType, AttackType, EmployeeProfile, GridPos, Rotation } from './types';
+import type { AmenityType, AttackType, EmployeeProfile, Engine, GridPos, Rotation } from './types';
 import { createZone } from './zone';
 
 /**
@@ -49,7 +50,8 @@ export type Command =
   | { kind: 'removeAmenity'; id: number }
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
   | { kind: 'upgradeMvp' }
-  | { kind: 'expand' }
+  | { kind: 'releaseVersion' }
+  | { kind: 'expand'; plan: Engine }
   | { kind: 'protect'; against: AttackType };
 
 export interface CommandResult {
@@ -93,8 +95,10 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return launchMvp(s, cmd.mvpType, b);
     case 'upgradeMvp':
       return upgradeMvp(s, b);
+    case 'releaseVersion':
+      return releaseVersion(s, b);
     case 'expand':
-      return expand(s, b);
+      return expand(s, cmd.plan, b);
     case 'protect':
       return protect(s, cmd.against, b);
   }
@@ -108,6 +112,16 @@ function upgradeMvp(s: GameState, b: Balance): CommandResult {
   if (s.resources.tech < next.techCost) return fail('TECH insuffisante');
   s.resources.tech -= next.techCost;
   s.flags.mvpUpgradeLevel += 1;
+  return ok();
+}
+
+/** Sort une nouvelle version du produit : elle attire des clients toute seule, pour toujours. */
+function releaseVersion(s: GameState, b: Balance): CommandResult {
+  if (!s.flags.mvpLaunched) return fail('Lancez d’abord le MVP');
+  const cost = versionCost(s, b);
+  if (s.resources.tech < cost) return fail('TECH insuffisante');
+  s.resources.tech -= cost;
+  s.flags.versions += 1;
   return ok();
 }
 
@@ -271,14 +285,15 @@ function launchMvp(s: GameState, mvpType: 'saas' | 'ai', b: Balance): CommandRes
   return ok();
 }
 
-/** Quitte le garage pour le premier étage de l'immeuble, puis en achète un de plus à chaque fois. */
-function expand(s: GameState, b: Balance): CommandResult {
+/** Quitte le garage pour le premier étage de l'immeuble, puis en achète un de plus à chaque fois.
+ *  `plan` : le pôle qui y aura la grande salle. */
+function expand(s: GameState, plan: Engine, b: Balance): CommandResult {
   const next = nextFloor(s, b);
   const blocker = expandBlocker(s, b);
   if (blocker || !next) return fail(blocker ?? 'Tous les étages sont à vous');
   s.resources.cash -= next.cash;
-  if (s.office.level === 'garage') moveIn(s, b);
-  else addFloor(s.office);
+  if (s.office.level === 'garage') moveIn(s, plan, b);
+  else addFloor(s.office, plan, b);
   return ok();
 }
 
@@ -295,11 +310,11 @@ function protect(s: GameState, against: AttackType, b: Balance): CommandResult {
 
 /** Tout le monde emménage dans l'immeuble. Les aménagements d'abord, du plus grand au plus petit,
  *  dans leur pôle ou dans l'espace commun ; puis chaque poste dans son pôle. */
-function moveIn(s: GameState, b: Balance): void {
+function moveIn(s: GameState, plan: Engine, b: Balance): void {
   const { zones } = s;
   const amenities = s.amenities.map((a) => ({ a, pole: amenityPole(s, a) }));
   amenities.sort((x, y) => y.a.cells.length - x.a.cells.length);
-  s.office = createOffice('office', b);
+  s.office = createOffice(plan, b);
   s.zones = [];
   s.amenities = [];
   for (const { a, pole } of amenities) {

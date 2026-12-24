@@ -751,41 +751,41 @@ def cinema_seat(c):
 
 
 def amphi(side):
-    """Amphi de 5 x 3,3, sur six cases : ecran, scene et gradins. `side` : mur lateral."""
-    w, d, h = 5.0, 3.3, 1.2
+    """Amphi de 4,2 x 2,8, sur six cases : ecran, scene et gradins. `side` : mur lateral."""
+    w, d, h = 4.2, 2.78, .95
     ex, e = w / 2, d / 2
     box((w, d, .02), (0, 0, .01), 'charcoal', bevel=.004)
     box((w, .06, h), (0, e - .03, h / 2), 'navy', bevel=.006)
-    box((.06, d, h), (side * (ex - .03), 0, h / 2), 'navy', bevel=.006)
-    for i in range(7):                                # panneaux acoustiques
-        box((.02, .3, .74), (side * (ex - .07), -1.32 + i * .42, .62), 'wood_m' if i % 2 else 'wood_l', bevel=.006)
+    box((.06, d - .06, h), (side * (ex - .03), -.03, h / 2), 'navy', bevel=.006)
+    for i in range(6):                                # panneaux acoustiques
+        box((.02, .3, .6), (side * (ex - .07), -1.12 + i * .42, .52), 'wood_m' if i % 2 else 'wood_l', bevel=.006)
     for s in (-1, 1):
         for i in range(3):
-            box((.24, .02, .74), (s * (1.62 + i * .28), e - .07, .62), 'wood_l' if i % 2 else 'wood_m', bevel=.006)
-    box((2.7, .03, .92), (0, e - .08, .68), 'black', bevel=.01)                   # ecran
-    box((2.6, .006, .82), (0, e - .098, .68), 'glow:#e9eef7:.9', bevel=0)
-    for i, v in enumerate((.12, .2, .17, .3, .38, .5)):
-        box((.13, .004, v), (-1.06 + i * .2, e - .103, .36 + v / 2), 'coral' if i == 5 else 'eng', bevel=0)
-    box((.84, .004, .07), (.72, e - .103, .92), 'navy', bevel=0)
+            box((.22, .02, .6), (s * (1.36 + i * .26), e - .07, .52), 'wood_l' if i % 2 else 'wood_m', bevel=.006)
+    box((2.34, .03, .74), (0, e - .08, .55), 'black', bevel=.01)                  # ecran
+    box((2.24, .006, .64), (0, e - .098, .55), 'glow:#e9eef7:.9', bevel=0)
+    for i, v in enumerate((.09, .15, .13, .23, .29, .38)):
+        box((.11, .004, v), (-.94 + i * .17, e - .103, .3 + v / 2), 'coral' if i == 5 else 'eng', bevel=0)
+    box((.72, .004, .06), (.62, e - .103, .74), 'navy', bevel=0)
     for i in range(3):
-        box(((.8, .66, .74)[i], .004, .035), ((.7, .63, .67)[i], e - .103, .76 - i * .1), 'graphite', bevel=0)
-    box((w - .3, .74, .1), (-side * .03, 1.17, .07), 'wood_l', bevel=.012)                 # scene
-    box((w - .3, .012, .02), (-side * .03, .795, .1), 'glow:#ffd08a:2.5', bevel=0)
-    with group((-side * 1.75, 1.12, .12)):            # pupitre et micro
+        box(((.68, .56, .62)[i], .004, .03), ((.6, .54, .57)[i], e - .103, .61 - i * .085), 'graphite', bevel=0)
+    box((w - .26, .56, .1), (-side * .03, 1.04, .07), 'wood_l', bevel=.012)                # scene
+    box((w - .26, .012, .02), (-side * .03, .755, .1), 'glow:#ffd08a:2.5', bevel=0)
+    with group((-side * 1.5, 1.02, .12), 0, .9):      # pupitre et micro
         box((.24, .17, .34), (0, 0, .17), 'wood_d', bevel=.01)
         box((.28, .21, .02), (0, 0, .35), 'wood_m', rot=(.25, 0, 0), bevel=.005)
         rod((.05, -.02, .36), (.05, .05, .5), .007, 'black')
         ball(.02, (.05, .055, .505), 'graphite')
     for row in range(4):                              # gradins, plus hauts vers le fond de la salle
-        y, z = .42 - row * .53, .02 + row * .1
+        y, z = .42 - row * .49, .02 + row * .1
         if row:
-            box((w - .08, e + y + .25, .1), (0, (y + .25 - e) / 2, z - .05), 'rug_d' if row % 2 else 'cream', bevel=.006)
-        for i in range(10):
-            with group((-2.02 + i * .39 + (.52 if i > 4 else 0), y, z)):
+            box((w - .07, e + y + .23, .1), (-side * .035, (y + .23 - e) / 2, z - .05), 'rug_d' if row % 2 else 'cream', bevel=.006)
+        for i in range(8):                            # quatre fauteuils de chaque cote de l'allee
+            with group(((-1 if i < 4 else 1) * (.42 + i % 4 * .42), y, z)):
                 cinema_seat('red' if (i + row) % 5 else 'coral')
-        box((.36, .02, .012), (0, y + .25, z + .008), 'glow:#ffd08a:2', bevel=0)     # allee eclairee
-    for x in (-1.2, -.4, .4, 1.2):                    # projecteurs au-dessus de l'ecran
-        cyl(.04, .09, (x, e - .16, h - .02), 'black', rot=(.7, 0, 0))
+        box((.36, .02, .012), (0, y + .23, z + .008), 'glow:#ffd08a:2', bevel=0)     # allee eclairee
+    for x in (-.9, -.3, .3, .9):                      # projecteurs au-dessus de l'ecran
+        cyl(.035, .08, (x, e - .15, h - .02), 'black', rot=(.7, 0, 0))
 
 
 def server_rack(seed, h=.86):
@@ -831,7 +831,8 @@ def servers():
 
 
 def amenity(kind, side=-1):
-    """Amenagement complet, centre sur ses cases, face -Y. Tient dans un carre de 1,3 par case.
+    """Amenagement complet, centre sur ses cases, face -Y. Une case mesure ici 1,45 (render.CASE) :
+    rien ne doit en depasser.
     `side` : le cote X qui se trouve au fond de l'image, ou placer les parois pleines."""
     if kind == 'phoneBox':
         rug(1.24, .8, 'mist_d', 'charcoal')

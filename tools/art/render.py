@@ -28,15 +28,18 @@ PI = math.pi
 ZONES = ('engineering', 'marketing', 'sales', 'hr')
 # Amenagements : (resolution, pixels par largeur de case) selon la place qu'ils prennent.
 AMENITIES = {k: (640, 640) for k in ('coffee', 'arcade', 'phoneBox', 'servers')}
-AMENITIES |= {k: (896, 600) for k in ('pingPong', 'meetingRoom')}
-AMENITIES |= {k: (1088, 500) for k in ('lounge', 'kitchen')}
-AMENITIES |= {'amphi': (1216, 440)}
+AMENITIES |= {'meetingRoom': (896, 600), 'pingPong': (896, 600 / .9)}
+AMENITIES |= {k: (1088, 500 / .9) for k in ('lounge', 'kitchen')}
+AMENITIES |= {'amphi': (1216, 520)}
 PROFILES = ('cofounder', 'stagiaire', 'manager', 'headOf')
 
-# Echelles, en largeurs d'une case du bureau. Les proportions se reglent ICI : une case est un
-# vrai espace de travail, le poste (bureau + employe) n'en occupe qu'une partie.
+# Echelles, en largeurs de case. Le jeu agrandit ensuite mobilier et employes de ITEM_K, le meme
+# facteur dans tous les locaux : c'est LE reglage des proportions avec la case.
+ITEM_K = 1.25
 DESK_K = 0.72                         # poste de travail et employe
 DECOR_K = 0.55                        # amenagements et deco murale, accordes a la taille des employes
+CASE = 1 / (DECOR_K * ITEM_K)         # cote d'une case dans le repere des amenagements (props.py)
+TIGHT = {k: .9 for k in ('pingPong', 'lounge', 'kitchen')}     # serres pour tenir dans leurs cases
 DESK_AT = (0.0, 0.03)                 # centre visuel du poste dans la case
 SEAT_AT = (0.03, 0.215, 0.10)         # siege, dans le repere du poste
 PROP_AT = (-0.36, 0.36)               # objet de metier : toujours au fond, quelle que soit l'orientation
@@ -53,22 +56,20 @@ CHAR_YAW = (33, 57, 160, 290)
 
 
 def read_plans():
-    """Decoupage en poles de chaque bureau, lu dans balance.ts (seule source)."""
+    """Plans d'etage de chaque batiment, lus dans balance.ts (seule source)."""
     with open(os.path.join(ROOT, 'src', 'config', 'balance.ts')) as f:
-        found = re.findall(r"(garage|office): \{\s*plan: \[(.*?)\]", f.read())
-    return {level: re.findall(r"'([EMSRC.]+)'", rows) for level, rows in found}
+        found = re.findall(r"(garage|office): \{\s*plans: \{(.*?)\}", f.read(), re.S)
+    return {level: {name: re.findall(r"'(\w+)'", rows) for name, rows in re.findall(r"(\w+): \[(.*?)\]", plans)}
+            for level, plans in found}
 
 
 PLANS = read_plans()
-SIZE = {level: (len(plan), len(plan[0])) for level, plan in PLANS.items()}      # (rangees, colonnes)
+FIRST = {level: next(iter(plans.values())) for level, plans in PLANS.items()}   # tous les etages ont la meme taille
+SIZE = {level: (len(plan), len(plan[0])) for level, plan in FIRST.items()}      # (rangees, colonnes)
 POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales', 'R': 'hr', 'C': 'common'}
 
-# Cote d'une case, au mobilier constant : au garage on est a l'etroit, les zones serrent
-# les postes. Exporte dans le manifeste, le jeu espace les postes en consequence.
-CELL = {'garage': .8, 'office': 1.0}
-
 # Largeur de terrain visible autour de chaque piece, en cases
-OUTSIDE = {'garage': 6.4, 'office': 10.8}
+OUTSIDE = {'garage': 7.6, 'office': 10.8}
 
 # Marges de la piece autour de la grille, hauteur des murs (en cases)
 BACK, FRONT, WALL_H = 0.2, 0.14, 0.96
@@ -97,7 +98,7 @@ def desk(kind, rot):
 
 def amenity(kind, rot):
     shadow_catcher()
-    with group((0, 0, 0), rot * PI / 2, DECOR_K):
+    with group((0, 0, 0), rot * PI / 2, DECOR_K * TIGHT.get(kind, 1)):
         P.amenity(kind, -1 if rot == 0 else 1)
 
 
@@ -206,8 +207,8 @@ class on_left_wall:
 
 def extent(level):
     """Sol de la piece (x0, x1, y0, y1), la case (0, 0) etant centree sur l'origine."""
-    (rows, cols), c = SIZE[level], CELL[level]
-    return -.5 * c - BACK, (cols - .5) * c + FRONT, -(rows - .5) * c - FRONT, .5 * c + BACK
+    rows, cols = SIZE[level]
+    return -.5 - BACK, cols - .5 + FRONT, .5 - rows - FRONT, .5 + BACK
 
 
 def shell(level, floor, wall_l, wall_r, side, op_l=(), op_r=()):
@@ -225,36 +226,35 @@ def skirting(x0, x1, y0, y1, m='white'):
     box((.016, y1 - y0, .06), (x0 + .008, (y0 + y1) / 2, .03), m, bevel=.003)
 
 
-def carpets(level):
-    """Un tapis par pole et un pour l'espace commun, pose sur le rectangle de ses cases. Image a part, cadree comme
-    la piece : son opacite se regle dans le jeu (CARPET_ALPHA, theme.ts)."""
-    gap, k = .03, {'garage': .76, 'office': 1.25}[level]     # k = taille des noms
-    cell = CELL[level]
+def carpets(level, plan):
+    """Un tapis par pole et un pour l'espace commun, bord a bord, sur le rectangle de ses cases. Image a part,
+    cadree comme la piece : son opacite se regle dans le jeu (CARPET_ALPHA, theme.ts)."""
+    k = {'garage': .95, 'office': 1.25}[level]        # taille des noms
     for letter, kind in POLES.items():
-        cells = [(r, c) for r, line in enumerate(PLANS[level]) for c, x in enumerate(line) if x == letter]
+        cells = [(r, c) for r, line in enumerate(plan) for c, x in enumerate(line) if x == letter]
         if not cells:                                 # ni RH ni espace commun au garage
             continue
         rows, cols = [r for r, _ in cells], [c for _, c in cells]
         r0, r1, c0, c1 = min(rows), max(rows), min(cols), max(cols)
         assert len(cells) == (r1 - r0 + 1) * (c1 - c0 + 1), f'le pole {kind} doit former un rectangle'
-        with group(((c0 + c1) / 2 * cell, -(r0 + r1) / 2 * cell, 0)):
-            P.pole_carpet(kind, (c1 - c0 + 1) * cell - 2 * gap, (r1 - r0 + 1) * cell - 2 * gap, k)
+        with group(((c0 + c1) / 2, -(r0 + r1) / 2, 0)):
+            P.pole_carpet(kind, c1 - c0 + 1, r1 - r0 + 1, k)
 
 
 # Le batiment, et rien d'autre : murs, fenetres, porte et decoration murale. Tout ce qui se pose
 # au sol prend des cases dans le jeu, donc c'est le joueur qui l'installe.
 def room_garage():
     K = DECOR_K
-    x0, x1, y0, y1 = shell('garage', 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.36, .42, .38, .78)])
+    x0, x1, y0, y1 = shell('garage', 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.44, .48, .36, .8)])
     skirting(x0, x1, y0, y1, 'graphite')
-    with on_left_wall(x0, .03, .38):
-        window(.78, .4, 3)
-    with on_left_wall(x0 + .012, -.78, .56, K * 1.1):
+    with on_left_wall(x0, .02, .36):
+        window(.92, .44, 3)
+    with on_left_wall(x0 + .012, -.98, .56, K * 1.25):
         P.pegboard()
-    with group((-.26, y1 - .01, .56)):
-        P.whiteboard(.46, .32)
-    with group((.62, y1 - .01, 0)):                   # l'entree : la porte du garage
-        P.garage_door(1.02, .8)
+    with group((-.26, y1 - .01, .57)):
+        P.whiteboard(.54, .36)
+    with group((.84, y1 - .01, 0)):                   # l'entree : la porte du garage
+        P.garage_door(1.26, .82)
 
     # guirlande d'ampoules
     pts = [(x0 + .08 + i * .37, y1 - .02, .89 - .045 * math.sin(i % 4 / 3 * PI)) for i in range(13)]
@@ -266,8 +266,8 @@ def room_garage():
 
 
 def hall(level):
-    """Milieu du hall d'entree, le long du mur gauche : la ou s'ouvre la porte."""
-    rows = [r for r, line in enumerate(PLANS[level]) if line[0] == '.']
+    """La porte donne sur l'espace commun : son milieu, le long du mur gauche."""
+    rows = [r for r, line in enumerate(FIRST[level]) if line[0] == 'C']
     return -sum(rows) / len(rows)
 
 
@@ -307,7 +307,7 @@ UPPER = {'loft': ('oak', 'linen', 'navy'), 'studio': ('parquet', 'mist', 'cream'
 
 
 def room_upper(theme):
-    """Un etage plus haut : memes poles, mais on arrive par l'ascenseur, entre de grandes baies vitrees."""
+    """Un etage plus haut : memes murs, mais on arrive par l'ascenseur, entre de grandes baies vitrees."""
     floor, wall, plinth = UPPER[theme]
     loft, lift = theme == 'loft', hall('office')
     lw, rw = (.12, -.98, -3.96, -5.06), (-.12, .98, 3.0, 4.08)                        # centres des baies
@@ -375,15 +375,16 @@ def assets():
     yield 'outside_office', (lambda: outside.downtown(*extent('office'), WALL_H)), ('office', OUTSIDE['office'])
     for name, ground in (('storey_ground', True), ('storey', False)):
         yield name, (lambda g=ground: outside.storey(*extent('office'), STOREY, g)), ('office', 7.6)
-    for level in PLANS:
-        yield f'carpet_{level}', (lambda level=level: carpets(level)), (level,)
+    for level, plans in PLANS.items():
+        for name, plan in plans.items():
+            yield f'carpet_{name}', (lambda level=level, plan=plan: carpets(level, plan)), (level,)
 
 
 def framing(kind, draft):
     if kind == 'furniture':
         return (*FURNITURE, (.06, .1, .12))
     if kind in AMENITIES:
-        return (*AMENITIES[kind], (0, 0, {'amphi': .3, 'lounge': .2, 'kitchen': .2}.get(kind, .13)))
+        return (*AMENITIES[kind], (0, 0, {'amphi': .24, 'lounge': .18, 'kitchen': .18, 'pingPong': .117}.get(kind, .13)))
     if kind == 'char':
         return (*CHARACTER, (.05, .05, .215))
     if kind == 'chair':
@@ -435,15 +436,14 @@ def write_manifest():
     with open(os.path.join(ROOT, 'src', 'render', 'spriteManifest.ts'), 'w') as f:
         f.write('// GENERE par tools/art/render.py - ne pas editer a la main.\n'
                 '// ax/ay : position du centre de la case dans le sprite (0..1).\n'
-                '// size  : cote du sprite, en largeurs de case.\n'
+                '// size  : cote du sprite, en largeurs de case (voir ITEM_K pour ce qui se pose dessus).\n'
                 'export const SPRITES = {\n' + '\n'.join(lines) + '\n} as const;\n\n'
                 'export type SpriteKey = keyof typeof SPRITES;\n\n'
                 '// Siege d\'un poste par rapport au centre de la case, en largeurs de case,\n'
                 '// pour chacune des quatre orientations.\n'
                 f'export const SEATS = [\n{seats}\n] as const;\n\n'
-                '// Cote d\'une case dans chaque bureau ; 1 = l\'unite de toutes les tailles ci-dessus.\n'
+                f'// Taille du mobilier et des employes par rapport a leur case, dans tous les locaux.\nexport const ITEM_K = {ITEM_K};\n\n'
                 f'export const STOREY = {STOREY * kit.COS30 / kit.SQRT2:.4f}; // hauteur d\'un etage a l\'ecran, en largeurs de case\n\n'
-                'export const CELL = { ' + ', '.join(f'{k}: {v}' for k, v in CELL.items()) + ' } as const;\n\n'
                 '// Emprise de chaque piece (murs compris) autour du centre de la case (0,0),\n'
                 '// en largeurs de case : sert a la cadrer a l\'ecran.\n'
                 'export const ROOM_BOUNDS = {\n' + '\n'.join(room_bounds()) + '\n} as const;\n')
@@ -473,4 +473,5 @@ def main():
         print('>>', name, flush=True)
 
 
-main()
+if __name__ == '__main__':
+    main()

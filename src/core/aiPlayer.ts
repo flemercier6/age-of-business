@@ -17,11 +17,13 @@ import {
   promotionBlocker,
   runningCostPerSec,
   shieldOf,
+  staffed,
   suits,
   teamBuildingCost,
   unassignedEmployees,
+  versionCost,
 } from './selectors';
-import type { AmenityType, AttackType, EmployeeProfile, GridPos, ZoneType } from './types';
+import { ENGINES, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from './types';
 
 /** Façon de jouer d'un niveau de difficulté (détail des réglages dans balance.ts). */
 export interface Playbook {
@@ -30,8 +32,6 @@ export interface Playbook {
   followsPlayer: boolean;
   recruits: EmployeeProfile;
   headOfs: boolean;
-  engineering: readonly number[];
-  marketing: readonly number[];
   hr: readonly number[];
   promotes: boolean;
   upgrades: number;
@@ -42,11 +42,19 @@ export interface Playbook {
   aimsAtWeakness: boolean;
 }
 
+/** Façon de grandir : le pôle principal, et les postes d'appoint (détail dans balance.ts). */
+export type Strategy = Record<Engine, readonly number[]> & { lead: Engine; servers: number };
+
+export function strategyOf(lead: Engine, b: Balance): Strategy {
+  return { lead, ...b.competition.strategies[lead] };
+}
+
 /** Ce que voit le concurrent au moment de décider. */
 interface Situation {
   s: GameState;
   b: Balance;
   play: Playbook;
+  plan: Strategy;
   player: GameState;
 }
 
@@ -66,12 +74,12 @@ export function playbook(level: RivalLevel, b: Balance): Playbook {
  * continue (étage, campagne) doit être finançable, et il coupe son Marketing si la
  * caisse fond quand même.
  */
-const RULES: Rule[] = [cutCosts, launchProduct, staffZone, cheerTeam, promoteSeller, expand, equip, buildZone];
+const RULES: Rule[] = [cutCosts, launchProduct, staffZone, cheerTeam, promoteLead, expand, equip, buildZone];
 
 /** Joue une action pour le concurrent. Appelée toutes les `decisionIntervalSec`. */
-export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, b: Balance): void {
+export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, lead: Engine, b: Balance): void {
   if (s.gameOver) return;
-  const x: Situation = { s, b, play: playbook(level, b), player };
+  const x: Situation = { s, b, play: playbook(level, b), plan: strategyOf(lead, b), player };
   for (const rule of RULES) {
     const cmd = rule(x);
     if (cmd) {
@@ -88,23 +96,28 @@ export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, 
  */
 export function chooseAttack(s: GameState, player: GameState, level: RivalLevel, previous: AttackType | null, b: Balance): AttackType | null {
   const play = playbook(level, b);
-  if (s.gameOver || !canAfford({ s, b, play, player }, attackPrice(s, b))) return null;
+  if (s.gameOver || !hasReserve(s, play, attackPrice(s, b), b)) return null;
   const known = play.attacks.filter((type) => type !== previous || play.attacks.length === 1);
   const shields = known.map((type) => shieldOf(player, type, b));
   const options = play.aimsAtWeakness ? known.filter((_, i) => shields[i] === Math.min(...shields)) : known;
   return options[Math.floor(Math.random() * options.length)] ?? null;
 }
 
-/** De quoi payer les dépenses continues pendant une panne, quand plus rien ne rentre. */
-function safetyCash({ s, b }: Situation): number {
-  return b.competition.panicCash + runningCostPerSec(s, b) * outageSec(s, b);
+/** De quoi payer les dépenses continues quand rien ne rentre : pendant une panne, puis jusqu'au
+ *  prochain versement. */
+function safetyCash(s: GameState, b: Balance): number {
+  return b.competition.panicCash + runningCostPerSec(s, b) * (outageSec(s, b) + b.revenue.billingCycleSec);
 }
 
-/** Vrai si l'achat laisse la réserve intacte. En perte, elle sert à embaucher des Sales. */
-function canAfford(x: Situation, cost: number, type?: ZoneType): boolean {
-  const { s, b, play } = x;
+/** Vrai si une dépense laisse la réserve intacte. */
+function hasReserve(s: GameState, play: Playbook, cost: number, b: Balance): boolean {
+  return s.resources.cash - cost >= Math.max(safetyCash(s, b), play.cashReserve);
+}
+
+/** Vrai s'il peut payer l'achat. En perte, la réserve sert à embaucher des Sales. */
+function canAfford({ s, b, play }: Situation, cost: number, type?: ZoneType): boolean {
   const rescue = type === 'sales' && s.flags.mvpLaunched && netCashPerSec(s, b) < 0;
-  return s.resources.cash - cost >= (rescue ? b.competition.panicCash : Math.max(safetyCash(x), play.cashReserve));
+  return rescue ? s.resources.cash - cost >= b.competition.panicCash : hasReserve(s, play, cost, b);
 }
 
 /** Vrai si une dépense continue de plus est couverte par le revenu, ou un moment par ce qui
@@ -118,12 +131,12 @@ function canSustain({ s, b, play }: Situation, cashPerSec: number, cost = 0): bo
 function cutCosts(x: Situation): Command | null {
   const { s, b } = x;
   const losing = netCashPerSec(s, b) < 0 || s.effects.outage > 0;
-  if (!losing || s.resources.cash >= safetyCash(x)) return null;
+  if (!losing || s.resources.cash >= safetyCash(s, b)) return null;
   const active = s.zones.find((z) => z.type === 'marketing' && z.assignedEmployeeId !== null);
   return active ? { kind: 'unassign', employeeId: active.assignedEmployeeId! } : null;
 }
 
-/** MVP SaaS dès que possible, puis les améliorations que son niveau connaît. */
+/** MVP SaaS dès que possible, puis les améliorations que son niveau connaît, enfin de nouvelles versions. */
 function launchProduct(x: Situation): Command | null {
   const { s, b, play } = x;
   const { mvpSaaS, upgrades } = b.product;
@@ -132,7 +145,8 @@ function launchProduct(x: Situation): Command | null {
     return ready ? { kind: 'launchMvp', mvpType: 'saas' } : null;
   }
   const next = s.flags.mvpUpgradeLevel < play.upgrades ? upgrades[s.flags.mvpUpgradeLevel] : undefined;
-  return next && s.resources.tech >= next.techCost ? { kind: 'upgradeMvp' } : null;
+  if (next) return s.resources.tech >= next.techCost ? { kind: 'upgradeMvp' } : null;
+  return s.resources.tech >= versionCost(s, b) ? { kind: 'releaseVersion' } : null;
 }
 
 /** Dépense continue d'un poste de plus : le salaire, et les campagnes du Marketing. */
@@ -142,7 +156,7 @@ function runningCost({ b, play }: Situation, type: ZoneType): number {
 
 /** Occupe la première zone prête : un employé libre, sinon une recrue. */
 function staffZone(x: Situation): Command | null {
-  const { s, b, play } = x;
+  const { s, b, play, plan } = x;
   const zone = s.zones.find(
     (z) =>
       z.buildSecondsRemaining === 0 &&
@@ -154,7 +168,7 @@ function staffZone(x: Situation): Command | null {
   if (free) return { kind: 'assign', employeeId: free.id, pos: zone.pos };
   if (population(s) >= s.office.space) return null;
   const { headOf } = b.profiles;
-  const star = play.headOfs && zone.type === 'sales' && s.resources.brand >= headOf.brandCost && canAfford(x, headOf.cashCost) && canSustain(x, headOf.salaryPerSec);
+  const star = play.headOfs && zone.type === plan.lead && s.resources.brand >= headOf.brandCost && canAfford(x, headOf.cashCost) && canSustain(x, headOf.salaryPerSec);
   const profile = star ? 'headOf' : play.recruits;
   return canAfford(x, b.profiles[profile].cashCost, zone.type) ? { kind: 'recruit', profile, zoneId: zone.id } : null;
 }
@@ -166,37 +180,40 @@ function cheerTeam(x: Situation): Command | null {
   return low && canAfford(x, teamBuildingCost(x.s, x.b)) ? { kind: 'teamBuilding' } : null;
 }
 
-/** Promouvoir un Sales : autant de clients en plus qu'un poste neuf, sans prendre de place. */
-function promoteSeller(x: Situation): Command | null {
-  const { s, b, play } = x;
+/** Promouvoir quelqu'un du pôle principal : autant de production en plus qu'un poste neuf, sans prendre de place. */
+function promoteLead(x: Situation): Command | null {
+  const { s, b, play, plan } = x;
   if (!play.promotes) return null;
-  const sellers = s.employees.filter((e) => s.zones.some((z) => z.type === 'sales' && z.assignedEmployeeId === e.id));
-  const ready = sellers.find((e) => !promotionBlocker(s, e, b) && canAfford(x, promotion(e, b)!.cash));
+  const team = s.employees.filter((e) => s.zones.some((z) => z.type === plan.lead && z.assignedEmployeeId === e.id));
+  const ready = team.find((e) => !promotionBlocker(s, e, b) && canAfford(x, promotion(e, b)!.cash));
   return ready ? { kind: 'promote', employeeId: ready.id } : null;
 }
 
 /**
- * Achète un étage quand ses Sales n'ont plus de place et que ses revenus en paient les
+ * Achète un étage quand son pôle principal n'a plus de place et que ses revenus en paient les
  * charges ; un niveau facile attend que le joueur soit plus grand que lui.
  */
 function expand(x: Situation): Command | null {
-  const { s, b, play, player } = x;
+  const { s, b, play, plan, player } = x;
   const next = nextFloor(s, b);
   if (!next || expandBlocker(s, b)) return null;
-  if (floorsOwned(s) > 0 && areaCells(s.office, 'sales').some((c) => !isOccupied(s, c))) return null;
-  if (!canAfford(x, next.cash) || netCashPerSec(s, b) < next.chargesPerSec) return null;
-  return !play.followsPlayer || floorsOwned(player) > floorsOwned(s) ? { kind: 'expand' } : null;
+  if (floorsOwned(s) > 0 && areaCells(s.office, plan.lead).some((c) => !isOccupied(s, c))) return null;
+  const firstBills = next.chargesPerSec * b.revenue.billingCycleSec;
+  if (!canAfford(x, next.cash + firstBills) || netCashPerSec(s, b) < next.chargesPerSec) return null;
+  return !play.followsPlayer || floorsOwned(player) > floorsOwned(s) ? { kind: 'expand', plan: plan.lead } : null;
 }
 
 /** Dans l'immeuble, installe à chaque étage les aménagements prévus : dans l'espace commun, ou au
- *  bout du pôle concerné. */
+ *  bout du pôle principal. */
 function equip(x: Situation): Command | null {
-  const { s, b, play } = x;
+  const { s, b, play, plan } = x;
   if (floorsOwned(s) === 0) return null;
-  for (const type of play.amenities) {
-    const { cost, cashPerSec, reach } = b.amenities[type];
+  const servers = s.amenities.filter((a) => a.type === 'servers').length;
+  const wanted: AmenityType[] = servers < Math.floor(staffed(s, 'engineering') * plan.servers) ? ['servers', ...play.amenities] : [...play.amenities];
+  for (const type of wanted) {
+    const { cost, cashPerSec } = b.amenities[type];
     if (!canAfford(x, cost) || !canSustain(x, cashPerSec)) continue;
-    const area = suits(type, 'common', b) ? 'common' : reach === 'engineering' ? 'engineering' : 'sales';
+    const area = suits(type, 'common', b) ? 'common' : plan.lead;
     const pos = areaCells(s.office, area).reverse().find((c) => !amenityBlocker(s, type, c, b));
     if (pos) return { kind: 'buildAmenity', pos, amenity: type };
   }
@@ -206,28 +223,27 @@ function equip(x: Situation): Command | null {
 /** Construit le prochain poste, seulement s'il y a de quoi l'occuper ensuite. */
 function buildZone(x: Situation): Command | null {
   const { s, b, play } = x;
-  const next = nextCell(x);
+  const next = nextCells(x).find(({ type }) => canSustain(x, runningCost(x, type)));
   if (!next) return null;
   const vacant = s.zones.filter((z) => z.assignedEmployeeId === null).length + 1;
   const toRecruit = Math.max(0, vacant - unassignedEmployees(s).length);
   const cost = b.zones[next.type].buildCost + toRecruit * b.profiles[play.recruits].cashCost;
-  return canAfford(x, cost, next.type) && canSustain(x, runningCost(x, next.type)) ? { kind: 'buildZone', pos: next.pos } : null;
+  return canAfford(x, cost, next.type) ? { kind: 'buildZone', pos: next.pos } : null;
 }
 
-/** Un Engineering (TECH du MVP), un Sales, puis l'Engineering, le Marketing et les RH visés, enfin des Sales. */
-function nextCell({ s, play }: Situation): { type: ZoneType; pos: GridPos } | null {
+/** Prochains postes, par ordre d'envie : de quoi lancer le MVP et vendre, les postes d'appoint et
+ *  les RH visés, puis le pôle principal, enfin des Sales. */
+function nextCells({ s, play, plan }: Situation): { type: ZoneType; pos: GridPos }[] {
   const count = (type: ZoneType) => s.zones.filter((z) => z.type === type).length;
-  const target = (perStage: readonly number[]) => perStage[Math.min(floorsOwned(s), perStage.length - 1)];
+  const short = (type: ZoneType, perStage: readonly number[]) => count(type) < perStage[Math.min(floorsOwned(s), perStage.length - 1)];
   const wanted: ZoneType[] = [];
   if (count('engineering') === 0) wanted.push('engineering');
   if (count('sales') === 0) wanted.push('sales');
-  if (count('engineering') < target(play.engineering)) wanted.push('engineering');
-  if (count('marketing') < target(play.marketing)) wanted.push('marketing');
-  if (count('hr') < target(play.hr)) wanted.push('hr');
-  wanted.push('sales');
-  for (const type of wanted) {
+  for (const type of ENGINES) if (short(type, plan[type])) wanted.push(type);
+  if (short('hr', play.hr)) wanted.push('hr');
+  wanted.push(plan.lead, 'sales');
+  return wanted.flatMap((type) => {
     const pos = areaCells(s.office, type).find((c) => !isOccupied(s, c));
-    if (pos) return { type, pos };
-  }
-  return null;
+    return pos ? [{ type, pos }] : [];
+  });
 }

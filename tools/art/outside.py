@@ -232,8 +232,8 @@ def suburb(x0, x1, y0, y1, h):
             slab(-14, 14, 5.3, 5.65, 'paving', .02)
             with group((0, 4.5, G + .007)):
                 dashes(-9, 9, .6)
-    slab(-.38, .98, y1 + .1, 3.7, 'concrete', .012, .004)                          # allee du garage
-    with on_ground(.3, 2.72, PI / 2):
+    slab(.16, 1.52, y1 + .1, 3.7, 'concrete', .012, .004)                          # allee du garage
+    with on_ground(.84, 2.72, PI / 2):
         car('sky_b')
     with on_ground(-2.0, 4.12):
         car('yellow')
@@ -249,9 +249,9 @@ def suburb(x0, x1, y0, y1, h):
             picket_fence(2 * e + 3.2, (-1.42, -.9))
     with group((e, 0, G), PI / 2):
         picket_fence(2 * e)
-    with on_ground(1.55, e, 0):
+    with on_ground(1.62, e, 0):
         picket_fence(1.1)
-    with on_ground(1.85, 1.35, .2):
+    with on_ground(2.25, 1.45, .2):
         tree(.8, 3)
     with on_ground(-2.7, 7.0):                        # voisins, de l'autre cote de la rue
         house('cream', 'slate', 'navy')
