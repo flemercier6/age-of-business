@@ -340,6 +340,23 @@ def rod(a, b, r, m):
     return _finish(o, m, smooth=True)
 
 
+def tube(pts, r, m):
+    """Tuyau lisse aux bouts ronds, le long d'une courbe."""
+    cu = bpy.data.curves.new('tube', 'CURVE')
+    cu.dimensions, cu.bevel_depth, cu.bevel_resolution = '3D', r, 6
+    sp = cu.splines.new('POLY')
+    sp.points.add(len(pts) - 1)
+    for p, q in zip(sp.points, pts):
+        p.co = (*q, 1)
+    sp.use_smooth = True
+    o = bpy.data.objects.new('tube', cu)
+    bpy.context.scene.collection.objects.link(o)
+    cu.materials.append(mat(m))
+    for q in (pts[0], pts[-1]):
+        ball(r, q, m)
+    return o
+
+
 def lathe(profile, loc, m, steps=48):
     """Solide de revolution a partir d'un profil [(rayon, z), ...]."""
     verts, faces = [], []

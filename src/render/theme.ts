@@ -122,7 +122,8 @@ export const DEPTH = {
   pill: (d: number) => 1000 + d * 2,
 };
 
-type StationPart = 'chair' | 'character' | 'chairBack' | 'desk';
+/** `overlay` = ce qui s'ajoute à la figurine (visage, hélice). */
+type StationPart = 'chair' | 'character' | 'overlay' | 'arms' | 'chairBack' | 'desk';
 
 /**
  * Vrai si l'employé fait face à la caméra : son bureau est alors devant lui.
@@ -131,8 +132,8 @@ type StationPart = 'chair' | 'character' | 'chairBack' | 'desk';
 const facesCamera = (rotation: Rotation): boolean => rotation < 2;
 
 const STATION_ORDER: Record<'front' | 'back', Record<StationPart, number>> = {
-  front: { chairBack: 0, chair: 0, character: 1, desk: 2 },
-  back: { desk: 0, chair: 1, character: 2, chairBack: 3 },
+  front: { chairBack: 0, chair: 0, character: 1, overlay: 1.5, desk: 2, arms: 3 },
+  back: { desk: 0, arms: 0.5, chair: 1, character: 2, overlay: 2.5, chairBack: 3 },
 };
 
 /**

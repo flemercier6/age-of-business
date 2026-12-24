@@ -351,7 +351,9 @@ export class GameScene extends Phaser.Scene {
     this.board.sync(this.state, floor, this.projection, this.hoveredTile, selected, this.hud.preview, deltaMs);
     this.zones.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
     this.amenities.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
-    this.employeesR.sync(this.state, floor, this.projection, zoom, this.hoveredTile, selected, deltaMs);
+    // La pause n'existe que chez le joueur, mais elle arrête aussi les employés du concurrent.
+    const working = !this.state.paused && !this.state.gameOver && !this.race.winner;
+    this.employeesR.sync(this.state, floor, this.projection, zoom, this.hoveredTile, selected, deltaMs, working);
     this.hud.sync(this.race, floor, selected);
 
     // Du concurrent, on voit son dernier étage : sa tour grandit avec lui.
@@ -360,6 +362,6 @@ export class GameScene extends Phaser.Scene {
     this.aiBoard.sync(this.aiState, top, this.aiProjection, null, null, [], deltaMs);
     this.aiZones.sync(this.aiState, top, this.aiProjection, 1, null, deltaMs);
     this.aiAmenities.sync(this.aiState, top, this.aiProjection, 1, null, deltaMs);
-    this.aiEmployeesR.sync(this.aiState, top, this.aiProjection, 1, null, null, deltaMs);
+    this.aiEmployeesR.sync(this.aiState, top, this.aiProjection, 1, null, null, deltaMs, working);
   }
 }

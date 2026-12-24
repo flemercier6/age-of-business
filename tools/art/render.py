@@ -14,6 +14,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
@@ -47,6 +48,7 @@ PROP_AT = (-0.36, 0.36)               # objet de metier : toujours au fond, quel
 # (cote de l'image en px, px par case)
 FURNITURE = (512, 640)
 CHARACTER = (256, 560)                # rendu a l'echelle 1, reduit de DESK_K a l'affichage
+GESTURE = (208, 360)                  # un peu plus large que la figurine : les bras depassent
 
 # Quarts de tour : 0 = face au bas-gauche de l'ecran, 1 = bas-droite, 2 = haut-droite,
 # 3 = haut-gauche. Le personnage triche un peu vers la camera pour rester expressif.
@@ -127,8 +129,11 @@ def back(kind, rot):
         P.chair_back(CHAIR[kind])
 
 
+SCALE = {'headOf': 1.08, 'stagiaire': .86}
+
+
 def char(profile, job, rot):
-    scale = {'headOf': 1.08, 'stagiaire': .86}.get(profile, 1)
+    scale = SCALE.get(profile, 1)
     if job == 'neutral':                              # debout, sur le banc
         shadow_catcher()
         with group((0, 0, -P.FLAT * scale), math.radians(CHAR_YAW[rot]), scale):
@@ -137,8 +142,72 @@ def char(profile, job, rot):
     # Assis : seule l'ombre portee sur l'assise compte (la chaise a deja la sienne au sol).
     with on_seat(rot):
         P.cushion_seat('graphite').is_shadow_catcher = True
-    with group((0, 0, P.SEAT_TOP - SEAT_AT[2] - P.FLAT * scale), math.radians(CHAR_YAW[rot]), scale):
+    with seated(rot, scale):
         P.person(profile, job, seated=True)
+
+
+# Les gestes. Le jeu les anime en choisissant l'etape a chaque image : le poignet monte de
+# l'etape 0 a la derniere, l'helice fait un demi-tour, le visage cligne (0) ou parle (1).
+POSES, SPINS = 6, 6
+KEYBOARD = {'engineering': .06, 'marketing': .03, 'hr': .03, 'sales': .01}          # abscisse, repere du poste
+FACES = ('manager', 'headOf', 'stagiaire')            # le cofondateur a la tete du manager
+
+
+def seated(rot, scale):
+    """Repere de la figurine assise."""
+    return group((0, 0, P.SEAT_TOP - SEAT_AT[2] - P.FLAT * scale), math.radians(CHAR_YAW[rot]), scale)
+
+
+def turned(p, a):
+    x, y, z = p
+    return x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a), z
+
+
+def holdout(build):
+    """Objets invisibles et sans ombre, mais qui cachent ce qui passe derriere eux."""
+    before = set(bpy.data.objects)
+    build()
+    for o in set(bpy.data.objects) - before:
+        o.is_holdout, o.visible_shadow, o.visible_diffuse, o.visible_glossy = True, False, False, False
+
+
+def arm(side, job, rot, pose):
+    """Un bras (`l` ou `r`), dessine par-dessus le bureau, qui le cache la ou il passe derriere."""
+    s, k, yaw = (1 if side == 'r' else -1), pose / (POSES - 1), math.radians(CHAR_YAW[rot])
+    base = P.SEAT_TOP - SEAT_AT[2] - P.FLAT
+    own = lambda x, y, z: (*turned((x, y, 0), yaw)[:2], base + z)         # du corps vers la scene
+    desk_at = lambda x, y, z: (*turned((x - SEAT_AT[0], y - SEAT_AT[1], 0), rot * PI / 2)[:2], z - SEAT_AT[2])
+    with group((0, 0, 0), rot * PI / 2), group((.03 - SEAT_AT[0], -.1 - SEAT_AT[1], -SEAT_AT[2])):
+        holdout(lambda: P.desk(job))
+        box((.62, .27, .001), (0, 0, .219), 'white', bevel=0).is_shadow_catcher = True
+    shoulder, out = own(s * .092, -.035, .128), turned((s * .03, 0, -.02), yaw)
+    if side == 'l' or job == 'engineering':           # il tape au clavier
+        hand = desk_at(KEYBOARD[job] + s * .046, -.082 + .012 * k, .215 + .03 + .05 * k)
+    elif job == 'sales':                              # il parle avec les mains
+        hand = own(.15 + .035 * k, -.12 - .01 * k, .12 + .13 * k)
+    elif job == 'marketing':                          # il harangue au megaphone
+        at = own(.15, -.075, .165 + .05 * k)
+        with group((0, 0, 0), yaw):
+            P.megaphone((.15, -.075, base + .165 + .05 * k), .5 * k)
+        hand = (*turned((.143, -.069, 0), yaw)[:2], at[2] - .04)
+    else:                                             # il consulte ses notes
+        with group((0, 0, 0), yaw):
+            P.notepad((.15, -.085, base + .125 + .045 * k))
+        hand = own(.122, -.09, .095 + .045 * k)
+    P.arm(job, shoulder, hand, out)
+
+
+def face(profile, job, rot, frame):
+    scale = SCALE.get(profile, 1)
+    with seated(rot, scale):
+        holdout(lambda: P.person(profile, job, seated=True, eyes=False))
+    with seated(rot, scale):
+        P.open_mouth() if frame else P.closed_eyes(profile, job)
+
+
+def spin(rot, frame):
+    with seated(rot, SCALE['stagiaire']):
+        P.propeller(.2 + frame / SPINS * PI)
 
 
 def seat(rot):
@@ -367,6 +436,13 @@ def assets():
         for k in ZONES:
             for r in ROTATIONS:
                 yield f'char_{p}_{k}_{r}', (lambda p=p, k=k, r=r: char(p, k, r)), 'char'
+    for r in ROTATIONS:
+        for k in ZONES:
+            for s in 'lr':
+                yield f'arm_{s}_{k}_{r}', (lambda f, s=s, k=k, r=r: arm(s, k, r, f)), 'gesture'
+            for p in FACES if r < 2 else ():          # de dos, on ne voit pas le visage
+                yield f'face_{p}_{k}_{r}', (lambda f, p=p, k=k, r=r: face(p, k, r, f)), 'gesture'
+        yield f'spin_{r}', (lambda f, r=r: spin(r, f)), 'gesture'
     yield 'room_garage', room_garage, ('garage',)
     yield 'room_office', room_office, ('office',)
     for theme in UPPER:
@@ -387,6 +463,8 @@ def framing(kind, draft):
         return (*AMENITIES[kind], (0, 0, {'amphi': .24, 'lounge': .18, 'kitchen': .18, 'pingPong': .117}.get(kind, .13)))
     if kind == 'char':
         return (*CHARACTER, (.05, .05, .215))
+    if kind == 'gesture':
+        return (*GESTURE, (.05, .05, .215))
     if kind == 'chair':
         return (*CHARACTER, (.05, .05, .04))
     res = 1024 if draft else 2048
@@ -430,7 +508,7 @@ def write_manifest():
         res, tpx, target = framing(kind, False)
         ax, ay = kit.anchor(res, tpx, target)
         # Rapporte a la largeur d'une case : independant de la resolution.
-        size = res / tpx * (DESK_K if kind in ('char', 'chair') else 1)
+        size = res / tpx * (DESK_K if kind in ('char', 'chair', 'gesture') else 1)
         lines.append(f'  {name}: {{ ax: {ax / res:.5f}, ay: {ay / res:.5f}, size: {size:.5f} }},')
     seats = '\n'.join(f'  {{ dx: {dx:.4f}, dy: {dy:.4f} }},' for dx, dy in map(seat, ROTATIONS))
     with open(os.path.join(ROOT, 'src', 'render', 'spriteManifest.ts'), 'w') as f:
@@ -439,6 +517,8 @@ def write_manifest():
                 '// size  : cote du sprite, en largeurs de case (voir ITEM_K pour ce qui se pose dessus).\n'
                 'export const SPRITES = {\n' + '\n'.join(lines) + '\n} as const;\n\n'
                 'export type SpriteKey = keyof typeof SPRITES;\n\n'
+                '// Etapes des sprites animes, cote a cote dans leur image.\n'
+                f'export const STEPS = {{ arm: {POSES}, face: 2, spin: {SPINS} }} as const;\nexport const STEP_PX = {GESTURE[0]};\n\n'
                 '// Siege d\'un poste par rapport au centre de la case, en largeurs de case,\n'
                 '// pour chacune des quatre orientations.\n'
                 f'export const SEATS = [\n{seats}\n] as const;\n\n'
@@ -447,6 +527,24 @@ def write_manifest():
                 '// Emprise de chaque piece (murs compris) autour du centre de la case (0,0),\n'
                 '// en largeurs de case : sert a la cadrer a l\'ecran.\n'
                 'export const ROOM_BOUNDS = {\n' + '\n'.join(room_bounds()) + '\n} as const;\n')
+
+
+def steps(name):
+    """Nombre d'etapes d'un sprite anime."""
+    return {'arm': POSES, 'face': 2, 'spin': SPINS}[name.split('_')[0]]
+
+
+def sheet(fn, n, path, frame):
+    """Rend `n` etapes et les range cote a cote dans une seule image."""
+    res = frame[0]
+    im = Image.new('RGBA', (res * n, res))
+    for i in range(n):
+        reset(32)
+        fn(i)
+        render(path, *frame)
+        with Image.open(path) as one:
+            im.paste(one.convert('RGBA'), (i * res, 0))
+    im.save(path)
 
 
 def main():
@@ -465,10 +563,13 @@ def main():
     for name, fn, kind in assets():
         if only and not name.startswith(only):
             continue
-        reset(16 if draft else 48 if isinstance(kind, tuple) else 32)
-        fn()
         png = os.path.join(out, name + '.png')
-        render(png, *framing(kind, draft))
+        if kind == 'gesture':
+            sheet(fn, steps(name), png, framing(kind, draft))
+        else:
+            reset(16 if draft else 48 if isinstance(kind, tuple) else 32)
+            fn()
+            render(png, *framing(kind, draft))
         export(png, os.path.join(out, name + '.webp'), fade=name.startswith('outside'))
         print('>>', name, flush=True)
 

@@ -9,7 +9,7 @@ import { formatStay } from '../ui/format';
 import { Pill, pillFontSize } from './Pill';
 import type { Projection } from './projection/Projection';
 import { SEATS } from './spriteManifest';
-import { addSprite, benchKey, characterKey, ease, placeSprite } from './sprites';
+import { addSprite, benchKey, ease, placeSprite } from './sprites';
 import {
   CANVAS,
   COLORS,
@@ -26,10 +26,12 @@ import {
   ZONE_LABEL,
 } from './theme';
 
+import { Worker } from './Worker';
+
 export type BenchHit = { kind: 'employee'; id: number } | { kind: 'bench' } | null;
 
 interface Seated {
-  img: Phaser.GameObjects.Image;
+  worker: Worker;
   pill: Pill;
   zoneId: number;
   rotation: Rotation;
@@ -70,6 +72,7 @@ export class EmployeeRenderer {
     benchLayer.add([this.benchG, this.benchLabel]);
   }
 
+  /** @param working faux quand la partie est arrêtée (pause, fin) : tout le monde se fige. */
   sync(
     state: GameState,
     floor: number,
@@ -78,8 +81,9 @@ export class EmployeeRenderer {
     hoveredTile: GridPos | null,
     selectedId: number | null,
     deltaMs: number,
+    working: boolean,
   ): void {
-    if (!state.paused && !state.gameOver) this.clockMs += deltaMs;
+    if (working) this.clockMs += deltaMs;
     this.syncSeated(state, floor, proj, zoom, hoveredTile, selectedId, deltaMs);
     this.syncBench(state, selectedId);
   }
@@ -107,7 +111,7 @@ export class EmployeeRenderer {
       let v = this.seated.get(emp.id);
       if (!v) {
         v = {
-          img: addSprite(this.scene, this.layer, characterKey(emp.profile, zone.type, zone.rotation)),
+          worker: new Worker(this.scene, this.layer, emp.id),
           pill: new Pill(this.scene, this.layer),
           zoneId: zone.id,
           rotation: zone.rotation,
@@ -129,10 +133,7 @@ export class EmployeeRenderer {
       const seat = SEATS[zone.rotation];
       const x = c.x + seat.dx * w;
       const y = c.y + seat.dy * w - v.arriving * w * 0.22;
-      placeSprite(v.img, characterKey(emp.profile, zone.type, zone.rotation), x, y, w);
-      // Respiration légère, décalée d'un employé à l'autre.
-      v.img.scaleY *= 1 + 0.016 * Math.sin(this.clockMs / 330 + emp.id * 1.7);
-      v.img.setAlpha(1 - v.arriving).setDepth(DEPTH.station(d, 'character', zone.rotation));
+      v.worker.sync(emp.profile, zone.type, zone.rotation, d, x, y, w, 1 - v.arriving, this.clockMs);
 
       const selected = emp.id === selectedId;
       const hovered = hoveredTile !== null && posEquals(hoveredTile, zone.pos);
@@ -151,8 +152,8 @@ export class EmployeeRenderer {
     for (const [id, v] of this.seated) {
       if (seen.has(id)) continue;
       v.pill.destroy();
-      if (byId.has(id)) v.img.destroy();
-      else this.fadeAway(v.img, w); // a quitté l'entreprise
+      if (byId.has(id)) v.worker.destroy();
+      else this.fadeAway(v.worker, w); // a quitté l'entreprise
       this.seated.delete(id);
     }
   }
@@ -164,14 +165,14 @@ export class EmployeeRenderer {
   }
 
   /** Départ : la figurine s'envole en s'effaçant. */
-  private fadeAway(img: Phaser.GameObjects.Image, itemWidth: number): void {
+  private fadeAway(worker: Worker, itemWidth: number): void {
     this.scene.tweens.add({
-      targets: img,
-      y: img.y - itemWidth * 0.3,
+      targets: worker.parts(),
+      y: `-=${itemWidth * 0.3}`,
       alpha: 0,
       duration: LEAVE_MS,
       ease: 'Quad.easeIn',
-      onComplete: () => img.destroy(),
+      onComplete: () => worker.destroy(),
     });
   }
 

@@ -2,7 +2,7 @@
 import math
 import random
 
-from kit import ball, box, cyl, group, lamp, lathe, mesh, rod, smooth, text, tilted, torus
+from kit import ball, box, cyl, group, lamp, lathe, mesh, rod, smooth, text, tilted, torus, tube
 
 PI = math.pi
 
@@ -263,8 +263,9 @@ def headband(z, h, r, m):
         ball(r, q, m)
 
 
-def person(profile, job, seated):
-    """Figurine originale, base a z = 0. Regarde vers -Y (rotation par l'appelant)."""
+def person(profile, job, seated, eyes=True):
+    """Figurine originale, base a z = 0. Regarde vers -Y (rotation par l'appelant). Assise, elle n'a
+    pas de bras : ils bougent dans le jeu, donc ils ont leurs propres sprites (`arm`)."""
     lo, hi = VINYL[job]
     skin = f'vinyl:{lo}:{hi}'
     n = 44
@@ -281,16 +282,16 @@ def person(profile, job, seated):
             ball(.03, (s * .056, -.15, .022), f'vinyl:{lo}:{lo}', scale=(.95, .85, 1.15))
         else:
             ball(.031, (s * .05, -.052, .03), f'vinyl:{lo}:{lo}', scale=(1, 1.3, .7))
-        if not (job in ('marketing', 'hr') and s == 1):
             ball(.028, (s * .116, -.058, .108), f'vinyl:{lo}:{lo}', scale=(.85, 1.15, 1))
 
     # Visage : de gros yeux brillants, des joues, un petit sourire
     ez = EYES_Z
     for s in (-1, 1):
         x, y, _ = on_drop(s * .044, ez)
-        ball(.029, (x, y + .004, ez), 'gloss', scale=(.9, .55, 1.16), rot=(-.18, 0, s * .32))
-        ball(.0092, (x + .008, y - .0145, ez + .0145), 'glow:#ffffff:2.2')
-        ball(.005, (x - .009, y - .0125, ez - .013), 'glow:#ffffff:1.4')
+        if eyes:
+            ball(.029, (x, y + .004, ez), 'gloss', scale=(.9, .55, 1.16), rot=(-.18, 0, s * .32))
+            ball(.0092, (x + .008, y - .0145, ez + .0145), 'glow:#ffffff:2.2')
+            ball(.005, (x - .009, y - .0125, ez - .013), 'glow:#ffffff:1.4')
         cx, cy, _ = on_drop(s * .077, ez - .04)
         ball(.016, (cx, cy + .003, ez - .04), 'blush', scale=(1, .3, .62), rot=(0, 0, s * .7))
     pts = []
@@ -304,6 +305,50 @@ def person(profile, job, seated):
 
     {'engineering': _dev, 'marketing': _marketer, 'sales': _seller, 'hr': _people}.get(job, lambda: None)()
     {'cofounder': _bulb, 'stagiaire': _cap, 'manager': _pennant, 'headOf': _crown}[profile]()
+    if profile == 'stagiaire' and not seated:         # assis, elle tourne : sprite a part
+        propeller(.2)
+
+
+def blend(lo, hi, t):
+    """Couleur a la fraction `t` du degrade de la goutte (melange en lumiere lineaire, comme le rendu)."""
+    f = lambda h, i: (int(h[i:i + 2], 16) / 255) ** 2.2
+    return '#' + ''.join(f'{round(255 * (f(lo, i) * (1 - t) + f(hi, i) * t) ** (1 / 2.2)):02x}' for i in (1, 3, 5))
+
+
+def closed_eyes(profile, job):
+    """Paupieres baissees, posees par-dessus les yeux."""
+    top = CAP_Z + .03 if profile == 'stagiaire' else DROP_TOP
+    t = ((EYES_Z - FLAT) / (top - FLAT) - .22) / .7   # memes bornes que le degrade du plastique (kit.py)
+    skin = blend(*VINYL[job], t)
+    for s in (-1, 1):
+        x, y, _ = on_drop(s * .044, EYES_Z)
+        ball(.034, (x, y - .001, EYES_Z), f'vinyl:{skin}:{skin}', scale=(.95, .66, 1.12), rot=(-.18, 0, s * .32))
+        pts = []
+        for i in range(9):
+            u = -1 + i / 4
+            pts.append((x + .024 * u * math.cos(s * .32), y - .0235 + .024 * u * math.sin(s * .32) + .006 * u * u, EYES_Z - .008 + .008 * u * u))
+        for p, q in zip(pts, pts[1:]):
+            rod(p, q, .0036, 'mouth')
+
+
+def open_mouth():
+    """Bouche ouverte : il parle."""
+    z = EYES_Z - .046
+    y = on_drop(0, z)[1]
+    ball(.0165, (0, y + .003, z), 'mouth', scale=(1, .4, .92), rot=(.1, 0, 0))
+    ball(.0085, (0, y - .002, z - .007), 'coral', scale=(1, .35, .6), rot=(.1, 0, 0))
+
+
+def arm(job, shoulder, hand, out):
+    """Bras souple, de l'epaule a la main ; `out` ecarte le coude."""
+    skin = f'vinyl:{VINYL[job][0]}:{VINYL[job][0]}'
+    mid = [(a + b) / 2 + c for a, b, c in zip(shoulder, hand, out)]
+    pts = []
+    for i in range(25):                               # courbe de Bezier par le coude
+        t = i / 24
+        pts.append(tuple((1 - t) ** 2 * a + 2 * t * (1 - t) * m + t * t * b for a, m, b in zip(shoulder, mid, hand)))
+    tube(pts, .0165, skin)
+    ball(.029, hand, skin, scale=(1, 1.05, .9))
 
 
 def _dev():
@@ -320,19 +365,22 @@ def _dev():
 
 
 def _marketer():
-    """Megaphone leve et grosse echarpe."""
+    """Grosse echarpe."""
     r = drop_radius(.13)
     for z, k, t in ((.122, 1.0, .1), (.142, .97, -.08)):
         torus(r * k, .0165, (0, 0, z), 'navy', rot=(t, .04, 0))
     box((.042, .016, .085), (-.05, -.126, .085), 'navy', rot=(-.1, .14, -.35), bevel=.007)
-    with group((.128, -.062, .178), 1.15):            # pointe vers le cote : silhouette lisible
-        d = (PI / 2 - .32, 0, 0)
+
+
+def megaphone(loc, up=0.0):
+    """Tenu a bout de bras, pointe vers le cote : silhouette lisible. `up` le redresse."""
+    with group(loc, 1.15):
+        d = (PI / 2 - .32 - up, 0, 0)
         cyl(.02, .05, (0, .012, -.004), 'graphite', rot=d, bevel=.004)
         cyl(.062, .092, (0, -.054, .018), 'yellow', rot=d, r2=.021, bevel=.003)
         torus(.061, .0085, (0, -.098, .0325), 'white', rot=d)
         cyl(.056, .004, (0, -.1, .033), 'coral_d', rot=d, bevel=0)
         rod((0, .012, -.012), (0, .02, -.055), .009, 'graphite')
-        ball(.029, (0, .016, -.04), f'vinyl:{VINYL["marketing"][0]}:{VINYL["marketing"][0]}')
 
 
 def _seller():
@@ -353,7 +401,7 @@ def _seller():
 
 
 def _people():
-    """Badge autour du cou, et bloc-notes a sourire tenu bien en vue."""
+    """Badge autour du cou."""
     r = drop_radius(.14)
     torus(r + .001, .0062, (0, 0, .14), 'white', rot=(.2, 0, 0))
     y = on_drop(0, .075)[1]
@@ -364,8 +412,11 @@ def _people():
     box((.02, .003, .024), (-.022, y - .0165, .06), 'plum', rot=(.18, 0, 0), bevel=.001)
     box((.016, .003, .005), (.001, y - .0165, .066), 'mist_d', rot=(.18, 0, 0), bevel=0)
     box((.016, .003, .005), (.001, y - .0165, .055), 'mist_d', rot=(.18, 0, 0), bevel=0)
-    skin = VINYL['hr'][0]
-    with group((.136, -.076, .128), .42, 1.1):        # bloc-notes
+
+
+def notepad(loc):
+    """Bloc-notes a sourire, tenu bien en vue."""
+    with group(loc, .42, 1.1):
         t = (-.16, 0, 0)
         box((.094, .009, .122), (0, 0, .03), 'wood_l', rot=t, bevel=.004)
         box((.08, .003, .104), (0, -.0062, .026), 'white', rot=t, bevel=.001)
@@ -378,15 +429,15 @@ def _people():
             ball(.0024, (.0105 * math.sin(a), -.0125, .043 - .0055 * math.cos(a)), 'gloss')
         for i in range(2):
             box((.052 - .014 * i, .002, .006), (-.007 * i, -.0068, .008 - i * .014), 'mist_d', rot=t, bevel=0)
-        ball(.028, (-.03, .006, -.03), f'vinyl:{skin}:{skin}', scale=(1, 1, .9))
 
 
 CAP_Z = .262                                          # bas de la casquette, au ras des yeux
+CAP_R, CAP_H, CAP_UP = .101, .108, .16                # rayon, hauteur, inclinaison vers l'arriere
 
 
 def _cap():
-    """Stagiaire : casquette multicolore a helice."""
-    R, H, up = .101, .108, .16                        # rayon, hauteur, inclinaison vers l'arriere
+    """Stagiaire : casquette multicolore (son helice : `propeller`)."""
+    R, H, up = CAP_R, CAP_H, CAP_UP
     with tilted((0, 0, CAP_Z), -up):
         # Calotte : six panneaux de tissu, la couture centrale face au visage
         for k, c in enumerate(('cap_r', 'cap_b', 'cap_y', 'cap_r', 'cap_b', 'cap_y')):
@@ -422,10 +473,15 @@ def _cap():
             faces += [(v, v + 1, v + 3, v + 2), (k + v, k + v + 2, k + v + 3, k + v + 1),
                       (v + 1, k + v + 1, k + v + 3, v + 3)]
         mesh(verts, faces, 'cap_g')
-        # Perles et helice a deux pales
+        # Perles sous l'helice
         for i, c in enumerate(('orange', 'cap_y', 'cap_r')):
             ball(.0105, (0, 0, H + .004 + i * .0135), c, scale=(1, 1, .75))
-        with group((0, 0, H + .046), .2):
+
+
+def propeller(a):
+    """L'helice de la casquette, a deux pales, tournee de `a`."""
+    with tilted((0, 0, CAP_Z), -CAP_UP):
+        with group((0, 0, CAP_H + .046), a):
             ball(.0095, (0, 0, 0), 'cap_b')
             for s in (-1, 1):
                 ball(1, (s * .062, 0, 0), 'cap_h', scale=(.06, .023, .0035), rot=(s * .2, 0, 0))
