@@ -27,10 +27,13 @@ export class Hud {
 
   private btnMvp!: HTMLButtonElement;
   private btnRelocate!: HTMLButtonElement;
+  private btnRotate!: HTMLButtonElement;
 
   private buildPos: GridPos | null = null;
   private buildMenuOpen = false;
   private zoneMenuZoneId: number | null = null;
+  /** Poste de l'employé sélectionné, cible du bouton « Pivoter ». */
+  private selectedZoneId: number | null = null;
   private gameOverShown = false;
 
   private flashMsg = '';
@@ -68,13 +71,18 @@ export class Hud {
     controls.innerHTML = `
       <button id="btn-mvp"></button>
       <button id="btn-relocate"></button>
-      <span class="hint">ESPACE = pause · clic département = recruter · clic employé puis zone = réassigner</span>
+      <button id="btn-rotate">Pivoter</button>
+      <span class="hint">ESPACE = pause · R = pivoter · clic bureau vide = recruter · clic employé puis clic droit = réassigner</span>
     `;
     this.btnMvp = document.getElementById('btn-mvp') as HTMLButtonElement;
     this.btnRelocate = document.getElementById('btn-relocate') as HTMLButtonElement;
 
     this.btnMvp.addEventListener('click', () => this.openMvpModal());
+    this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
     this.btnRelocate.addEventListener('click', () => this.dispatch({ kind: 'relocate' }));
+    this.btnRotate.addEventListener('click', () => {
+      if (this.selectedZoneId !== null) this.dispatch({ kind: 'rotateZone', zoneId: this.selectedZoneId });
+    });
   }
 
   private stat(label: string, id: string): string {
@@ -176,6 +184,7 @@ export class Hud {
           </button>
           ${popFull ? '<p class="warn-inline">Plafond de population atteint</p>' : ''}
           ${upgradeSection}
+          <button id="zone-rotate">Pivoter le bureau</button>
           <button id="zone-cancel">Annuler</button>
         </div>
       </div>
@@ -191,6 +200,10 @@ export class Hud {
       });
     });
     if (zone.type === 'engineering') this.wireMvpUpgradeTiers();
+    // Le menu reste ouvert : on peut enchaîner plusieurs quarts de tour.
+    document.getElementById('zone-rotate')?.addEventListener('click', () => {
+      this.dispatch({ kind: 'rotateZone', zoneId: zone.id });
+    });
     document.getElementById('zone-cancel')?.addEventListener('click', () => this.closeOverlay());
     this.overlayEl.classList.add('active');
   }
@@ -328,8 +341,9 @@ export class Hud {
     this.overlayEl.classList.remove('active');
   }
 
-  sync(s: GameState, aiState?: GameState): void {
+  sync(s: GameState, aiState?: GameState, selectedEmployeeId: number | null = null): void {
     this.lastState = s;
+    this.selectedZoneId = s.employees.find((e) => e.id === selectedEmployeeId)?.assignedZoneId ?? null;
     const b = this.balance;
     const net = netCashPerSec(s, b);
     const rev = revenuePerSec(s, b);
@@ -378,6 +392,7 @@ export class Hud {
 
     // Boutons.
     const blocked = s.paused || s.gameOver;
+    this.btnRotate.disabled = blocked || this.selectedZoneId === null;
 
     if (s.flags.mvpLaunched) {
       this.btnMvp.innerHTML = 'MVP lancé ✓';

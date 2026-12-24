@@ -3,7 +3,7 @@ import { createEmployee } from './employee';
 import type { GameState } from './gamestate';
 import { inBounds } from './office';
 import { population, zoneAt } from './selectors';
-import type { EmployeeProfile, GridPos, ZoneType } from './types';
+import type { EmployeeProfile, GridPos, Rotation, ZoneType } from './types';
 import { createZone } from './zone';
 
 /**
@@ -16,6 +16,7 @@ export type Command =
   | { kind: 'assign'; employeeId: number; pos: GridPos }
   | { kind: 'unassign'; employeeId: number }
   | { kind: 'recruit'; profile: EmployeeProfile; zoneId: number }
+  | { kind: 'rotateZone'; zoneId: number }
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
   | { kind: 'upgradeMvp' }
   | { kind: 'relocate' };
@@ -41,6 +42,8 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return unassign(s, cmd.employeeId);
     case 'recruit':
       return recruit(s, cmd.profile, cmd.zoneId, b);
+    case 'rotateZone':
+      return rotateZone(s, cmd.zoneId);
     case 'launchMvp':
       return launchMvp(s, cmd.mvpType, b);
     case 'upgradeMvp':
@@ -68,6 +71,14 @@ function buildZone(s: GameState, pos: GridPos, type: ZoneType, b: Balance): Comm
   if (s.resources.cash < cost) return fail('CASH insuffisant');
   s.resources.cash -= cost;
   s.zones.push(createZone(s.nextZoneId++, { ...pos }, type, b.zones[type].buildTimeSec));
+  return ok();
+}
+
+/** Pivote un poste d'un quart de tour (gratuit, y compris pendant le chantier). */
+function rotateZone(s: GameState, zoneId: number): CommandResult {
+  const zone = s.zones.find((z) => z.id === zoneId);
+  if (!zone) return fail('Zone introuvable');
+  zone.rotation = ((zone.rotation + 1) % 4) as Rotation;
   return ok();
 }
 

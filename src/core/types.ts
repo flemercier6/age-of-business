@@ -13,6 +13,12 @@ export interface GridPos {
 /** Les 3 types de zones de département de la V1. */
 export type ZoneType = 'engineering' | 'marketing' | 'sales';
 
+/**
+ * Orientation d'un poste, en quarts de tour : 0 = face au bas-gauche de l'écran,
+ * 1 = bas-droite, 2 = haut-droite, 3 = haut-gauche. Purement cosmétique.
+ */
+export type Rotation = 0 | 1 | 2 | 3;
+
 /** Profil d'un employé recruté (détermine coût, salaire et multiplicateur de production). */
 export type EmployeeProfile = 'stagiaire' | 'manager' | 'headOf';
 

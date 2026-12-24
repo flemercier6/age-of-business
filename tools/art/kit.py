@@ -1,0 +1,366 @@
+"""
+Boite a outils de rendu (Blender / Cycles) pour les sprites du plateau.
+
+Repere monde : 1 unite = 1 case. X = axe COL (bas-droite de l'ecran),
+-Y = axe ROW (bas-gauche), Z = hauteur. La camera est orthographique, inclinee
+a 30 degres : une case se projette en losange 2:1, comme IsoProjection.ts.
+"""
+import math
+import random
+
+import bpy
+from mathutils import Euler, Vector
+
+COS30 = math.cos(math.radians(30))
+SQRT2 = math.sqrt(2)
+
+_mats = {}
+
+
+# ---------------------------------------------------------------- scene / rendu
+def reset(samples=64):
+    """Vide la scene et repose camera + eclairage (identiques pour tout)."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _mats.clear()
+    s = bpy.context.scene
+    s.render.engine = 'CYCLES'
+    s.cycles.device = 'CPU'
+    s.cycles.samples = samples
+    s.cycles.use_denoising = True
+    s.cycles.denoiser = 'OPENIMAGEDENOISE'
+    s.cycles.max_bounces = 6
+    s.render.film_transparent = True
+    s.render.image_settings.file_format = 'PNG'
+    s.render.image_settings.color_mode = 'RGBA'
+    s.view_settings.view_transform = 'AgX'
+    s.view_settings.look = 'AgX - Medium High Contrast'
+    s.view_settings.exposure = 0.45
+
+    w = bpy.data.worlds.new('w')
+    s.world = w
+    w.use_nodes = True
+    bg = w.node_tree.nodes['Background']
+    bg.inputs[0].default_value = (1.0, 0.93, 0.86, 1)
+    bg.inputs[1].default_value = 0.7
+
+    # Soleil doux venant de la gauche de l'ecran : les ombres filent a droite,
+    # sans jamais recouvrir le personnage assis derriere son bureau.
+    sun = bpy.data.lights.new('sun', 'SUN')
+    sun.energy = 2.3
+    sun.angle = math.radians(20)
+    sun.color = (1.0, 0.9, 0.76)
+    o = bpy.data.objects.new('sun', sun)
+    o.rotation_euler = Vector((0.30, 0.22, -1.0)).to_track_quat('-Z', 'Y').to_euler()
+    s.collection.objects.link(o)
+
+
+def anchor(res, tile_px, target):
+    """Position en px du centre de la case (0,0) au sol, pour un cadrage donne."""
+    ppu = tile_px / SQRT2
+    x, y, z = target
+    return (res / 2 - (x + y) / SQRT2 * ppu,
+            res / 2 + (z * COS30 + (y - x) / SQRT2 * 0.5) * ppu)
+
+
+def render(path, res, tile_px, target):
+    """Rend la scene dans un carre de `res` px ; `tile_px` = largeur d'une case."""
+    s = bpy.context.scene
+    cam = bpy.data.cameras.new('cam')
+    cam.type = 'ORTHO'
+    cam.ortho_scale = res / (tile_px / SQRT2)
+    cam.clip_end = 200
+    o = bpy.data.objects.new('cam', cam)
+    o.location = Vector(target) + Vector((1, -1, SQRT2 * math.tan(math.radians(30)))) * 30
+    o.rotation_euler = Euler((math.radians(60), 0, math.radians(45)))
+    s.collection.objects.link(o)
+    s.camera = o
+    s.render.resolution_x = s.render.resolution_y = res
+    s.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+def shadow_catcher(z=0.0):
+    p = box((8, 8, 0.002), (0, 0, z - 0.001), 'white', bevel=0)
+    p.is_shadow_catcher = True
+    return p
+
+
+# ------------------------------------------------------------------- matieres
+def hexc(h):
+    def lin(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return tuple(lin(int(h[i:i + 2], 16) / 255) for i in (1, 3, 5)) + (1,)
+
+
+PALETTE = {
+    'white': ('#f3ece0', 0.55), 'cream': ('#e9dcc6', 0.75), 'linen': ('#e2d3bb', 0.95),
+    'black': ('#23211f', 0.45), 'graphite': ('#3b3a3c', 0.5), 'steel': ('#9b9a97', 0.35),
+    'coral': ('#d9775c', 0.8), 'coral_d': ('#b9593f', 0.8), 'wood_l': ('#c79c6b', 0.5),
+    'wood_m': ('#9a6b42', 0.55), 'wood_d': ('#5d3d27', 0.55), 'leaf': ('#4f7d45', 0.5),
+    'leaf_d': ('#3a6338', 0.5), 'soil': ('#3a2a20', 1.0), 'olive': ('#8e8d77', 0.9),
+    'olive_d': ('#6a6a58', 0.9), 'eng': ('#53709b', 1.0),
+    'marketing': ('#c29a52', 1.0),
+    'sales': ('#5f9468', 1.0), 'sales_d': ('#3f7049', 1.0), 'carton': ('#bb8f5e', 0.9),
+    'carton_l': ('#d3ab7b', 0.9), 'tape': ('#e6d5b0', 0.5), 'red': ('#c5453b', 0.5),
+    'orange': ('#e07f35', 0.6), 'yellow': ('#efbe3d', 0.5), 'gold': ('#d9a936', 0.3),
+    'blue': ('#4a7fc4', 0.6), 'navy': ('#2f4468', 0.7), 'purple': ('#9a79d6', 0.75),
+    'mist_d': ('#7e8aa3', 0.75),
+    'charcoal': ('#35343c', 0.7), 'pink': ('#e79aa6', 0.7), 'mint': ('#9cc8a8', 0.7),
+    'sky_b': ('#86a9cf', 0.7), 'gloss': ('#0d0b0b', 0.05), 'blush': ('#f08a86', 0.7),
+    'mouth': ('#4a2a2a', 0.5), 'frame': ('#2a2523', 0.3), 'sprout': ('#6cbf5f', 0.45),
+    'rug': ('#e6ddcf', 1.0), 'rug_d': ('#cfc2ae', 1.0),
+    'door': ('#d9d2c4', 0.6), 'slab': ('#4a3324', 0.8), 'slab_c': ('#6f6a63', 0.9),
+}
+
+
+def mat(name):
+    if name in _mats:
+        return _mats[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']
+    if name.startswith('glow:'):                      # glow:#hex:force
+        _, col, k = name.split(':')
+        b.inputs['Base Color'].default_value = hexc(col)
+        b.inputs['Emission Color'].default_value = hexc(col)
+        b.inputs['Emission Strength'].default_value = float(k)
+    elif name.startswith('vinyl:'):                   # vinyl:#bas:#haut, plastique degrade
+        _, lo, hi = name.split(':')
+        nt, tc = _nodes(m)
+        sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+        ramp = nt.nodes.new('ShaderNodeValToRGB')
+        ramp.color_ramp.elements[0].position = 0.22
+        ramp.color_ramp.elements[0].color = hexc(lo)
+        ramp.color_ramp.elements[1].position = 0.92
+        ramp.color_ramp.elements[1].color = hexc(hi)
+        nt.links.new(tc.outputs['Generated'], sep.inputs[0])
+        nt.links.new(sep.outputs['Z'], ramp.inputs[0])
+        nt.links.new(ramp.outputs[0], b.inputs['Base Color'])
+        b.inputs['Roughness'].default_value = 0.38
+        b.inputs['Coat Weight'].default_value = 0.35
+        b.inputs['Coat Roughness'].default_value = 0.15
+    elif name == 'glass':
+        b.inputs['Base Color'].default_value = (0.80, 0.88, 0.86, 1)
+        b.inputs['Roughness'].default_value = 0.08
+        b.inputs['Alpha'].default_value = 0.16
+    elif name in TEXTURED:
+        TEXTURED[name](m, b)
+    else:
+        col, rough = PALETTE[name]
+        b.inputs['Base Color'].default_value = hexc(col)
+        b.inputs['Roughness'].default_value = rough
+        if name in ('steel', 'gold'):
+            b.inputs['Metallic'].default_value = 0.75
+    _mats[name] = m
+    return m
+
+
+def _nodes(m):
+    nt = m.node_tree
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    return nt, tc
+
+
+def _parquet(m, b):
+    nt, tc = _nodes(m)
+    brick = nt.nodes.new('ShaderNodeTexBrick')
+    brick.offset = 0.37
+    brick.offset_frequency = 2
+    i = brick.inputs
+    i['Color1'].default_value = hexc('#7d5639')
+    i['Color2'].default_value = hexc('#64432d')
+    i['Mortar'].default_value = hexc('#38261b')
+    i['Scale'].default_value = 1
+    i['Mortar Size'].default_value = 0.0035
+    i['Mortar Smooth'].default_value = 0.3
+    i['Bias'].default_value = -0.1
+    i['Brick Width'].default_value = 1.15
+    i['Row Height'].default_value = 0.125
+    nt.links.new(tc.outputs['Object'], i['Vector'])
+    mp = nt.nodes.new('ShaderNodeMapping')
+    mp.inputs['Scale'].default_value = (2.2, 38, 1)
+    nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
+    n = nt.nodes.new('ShaderNodeTexNoise')
+    n.inputs['Scale'].default_value = 1.6
+    n.inputs['Detail'].default_value = 5
+    nt.links.new(mp.outputs[0], n.inputs['Vector'])
+    ramp = nt.nodes.new('ShaderNodeValToRGB')
+    ramp.color_ramp.elements[0].position = 0.3
+    ramp.color_ramp.elements[0].color = (0.72, 0.72, 0.72, 1)
+    ramp.color_ramp.elements[1].position = 0.72
+    ramp.color_ramp.elements[1].color = (1.12, 1.12, 1.12, 1)
+    nt.links.new(n.outputs[0], ramp.inputs[0])
+    mix = nt.nodes.new('ShaderNodeMix')
+    mix.data_type = 'RGBA'
+    mix.blend_type = 'MULTIPLY'
+    mix.inputs['Factor'].default_value = 1
+    nt.links.new(brick.outputs[0], mix.inputs[6])
+    nt.links.new(ramp.outputs[0], mix.inputs[7])
+    nt.links.new(mix.outputs[2], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = 0.42
+
+
+def _noise_two(col_a, col_b, scale, rough, detail=6):
+    def f(m, b):
+        nt, tc = _nodes(m)
+        n = nt.nodes.new('ShaderNodeTexNoise')
+        n.inputs['Scale'].default_value = scale
+        n.inputs['Detail'].default_value = detail
+        nt.links.new(tc.outputs['Object'], n.inputs['Vector'])
+        r = nt.nodes.new('ShaderNodeValToRGB')
+        r.color_ramp.elements[0].position = 0.35
+        r.color_ramp.elements[0].color = hexc(col_a)
+        r.color_ramp.elements[1].position = 0.68
+        r.color_ramp.elements[1].color = hexc(col_b)
+        nt.links.new(n.outputs[0], r.inputs[0])
+        nt.links.new(r.outputs[0], b.inputs['Base Color'])
+        b.inputs['Roughness'].default_value = rough
+    return f
+
+
+def _bricks(m, b):
+    nt, tc = _nodes(m)
+    # Mur gauche (plan YZ) : on lit la brique dans le repere (y, z).
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+    comb = nt.nodes.new('ShaderNodeCombineXYZ')
+    geo = nt.nodes.new('ShaderNodeNewGeometry')
+    nt.links.new(geo.outputs['Position'], sep.inputs[0])
+    nt.links.new(sep.outputs['Y'], comb.inputs[0])
+    nt.links.new(sep.outputs['Z'], comb.inputs[1])
+    brick = nt.nodes.new('ShaderNodeTexBrick')
+    i = brick.inputs
+    i['Color1'].default_value = hexc('#a85f45')
+    i['Color2'].default_value = hexc('#8a4a36')
+    i['Mortar'].default_value = hexc('#b9a48f')
+    i['Scale'].default_value = 1
+    i['Mortar Size'].default_value = 0.007
+    i['Brick Width'].default_value = 0.23
+    i['Row Height'].default_value = 0.08
+    nt.links.new(comb.outputs[0], i['Vector'])
+    nt.links.new(brick.outputs[0], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = 0.95
+
+
+TEXTURED = {
+    'parquet': _parquet,
+    'bricks': _bricks,
+    'concrete': _noise_two('#8f8a82', '#aaa59b', 1.6, 0.75),
+    'foliage': _noise_two('#3a6338', '#5f9150', 9, 0.5),
+}
+
+
+# ----------------------------------------------------------------- primitives
+def _finish(o, m, bevel=0.0, smooth=False, segs=3):
+    if m:
+        o.data.materials.clear()
+        o.data.materials.append(mat(m))
+    if bevel > 0:
+        md = o.modifiers.new('b', 'BEVEL')
+        md.width = bevel
+        md.segments = segs
+        md.limit_method = 'ANGLE'
+    if smooth or bevel > 0:
+        for p in o.data.polygons:
+            p.use_smooth = True
+        if not smooth:
+            md = o.modifiers.new('wn', 'WEIGHTED_NORMAL')
+            md.keep_sharp = False
+    return o
+
+
+def box(size, loc, m, rot=(0, 0, 0), bevel=0.008):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
+    o = bpy.context.object
+    o.scale = size
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return _finish(o, m, min(bevel, min(size) * 0.45))
+
+
+def cyl(r, h, loc, m, rot=(0, 0, 0), bevel=0.004, r2=None, verts=40):
+    if r2 is None:
+        bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=h, location=loc, rotation=rot, vertices=verts)
+    else:
+        bpy.ops.mesh.primitive_cone_add(radius1=r, radius2=r2, depth=h, location=loc, rotation=rot, vertices=verts)
+    return _finish(bpy.context.object, m, bevel)
+
+
+def ball(r, loc, m, scale=(1, 1, 1), rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc, rotation=rot, segments=40, ring_count=24)
+    o = bpy.context.object
+    o.scale = scale
+    return _finish(o, m, smooth=True)
+
+
+def torus(r, thick, loc, m, rot=(0, 0, 0), scale=(1, 1, 1)):
+    bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=thick, location=loc, rotation=rot,
+                                     major_segments=48, minor_segments=14)
+    o = bpy.context.object
+    o.scale = scale
+    return _finish(o, m, smooth=True)
+
+
+def rod(a, b, r, m):
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    o = cyl(r, d.length, (a + b) / 2, m, bevel=0, verts=16)
+    o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
+    return _finish(o, m, smooth=True)
+
+
+def lathe(profile, loc, m, steps=48):
+    """Solide de revolution a partir d'un profil [(rayon, z), ...]."""
+    verts, faces = [], []
+    n = len(profile)
+    for s in range(steps):
+        a = 2 * math.pi * s / steps
+        for r, z in profile:
+            verts.append((r * math.cos(a), r * math.sin(a), z))
+    for s in range(steps):
+        t = (s + 1) % steps
+        for i in range(n - 1):
+            faces.append((s * n + i, t * n + i, t * n + i + 1, s * n + i + 1))
+    o = mesh(verts, faces, m)
+    o.location = loc
+    return _finish(o, None, smooth=True)
+
+
+def mesh(verts, faces, m):
+    """Objet libre a partir de sommets et de faces."""
+    me = bpy.data.meshes.new('mesh')
+    me.from_pydata(verts, [], faces)
+    o = bpy.data.objects.new('mesh', me)
+    bpy.context.scene.collection.objects.link(o)
+    return _finish(o, m)
+
+
+def lamp(loc, energy, color=(1, 0.72, 0.42), radius=0.05):
+    li = bpy.data.lights.new('p', 'POINT')
+    li.energy, li.color, li.shadow_soft_size = energy, color, radius
+    o = bpy.data.objects.new('p', li)
+    o.location = loc
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+class group:
+    """with group((x,y,z), rz): ... deplace tout ce qui est cree dedans."""
+
+    def __init__(self, loc=(0, 0, 0), rz=0.0, scale=1.0):
+        self.loc, self.rz, self.scale = Vector(loc), rz, scale
+
+    def __enter__(self):
+        self.before = set(bpy.context.scene.collection.all_objects)
+        return self
+
+    def __exit__(self, *_):
+        new = [o for o in bpy.context.scene.collection.all_objects if o not in self.before and o.parent is None]
+        e = bpy.data.objects.new('grp', None)
+        bpy.context.scene.collection.objects.link(e)
+        for o in new:
+            o.parent = e
+        e.location = self.loc
+        e.rotation_euler = (0, 0, self.rz)
+        e.scale = (self.scale,) * 3
+
+
+rng = random.Random(7)

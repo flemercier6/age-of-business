@@ -1,18 +1,17 @@
 import Phaser from 'phaser';
 import type { Command } from '../core/commands';
 import type { GameState } from '../core/gamestate';
-import { inBounds } from '../core/office';
 import { employeeAt, zoneAt } from '../core/selectors';
 import type { GridPos } from '../core/types';
 import type { Hud } from '../ui/Hud';
 import type { EmployeeRenderer } from './EmployeeRenderer';
-import type { Projection } from './projection/Projection';
-import { CANVAS } from './theme';
+import { CANVAS, PLAYER_W } from './theme';
 
 /**
  * Traduit les entrées en Command.
  * - Clic gauche  : sélectionner un employé / ouvrir un menu — jamais d'assignation.
  * - Clic droit   : assigner l'employé sélectionné à la zone sous le curseur.
+ * - R            : pivoter le poste survolé (à défaut, celui de l'employé sélectionné).
  * - ESPACE       : pause.
  * GameScene filtre drag vs clic et appelle handleClick / handleRightClick.
  */
@@ -24,15 +23,19 @@ export class InputController {
     private state: GameState,
     private dispatch: (cmd: Command) => void,
     private hud: Hud,
-    private getProjection: () => Projection,
+    /** Point écran → case de la grille du joueur, ou null hors grille. */
+    private pickTile: (screenX: number, screenY: number) => GridPos | null,
     private employees: EmployeeRenderer,
-    private camera: Phaser.Cameras.Scene2D.Camera,
   ) {
     const kb = scene.input.keyboard;
     if (kb) {
       kb.addCapture('SPACE');
       kb.on('keydown-SPACE', () => {
         if (!this.state.gameOver) this.state.paused = !this.state.paused;
+      });
+      kb.on('keydown-R', () => {
+        const p = scene.input.activePointer;
+        this.rotateAt(p.x, p.y);
       });
     }
   }
@@ -58,8 +61,8 @@ export class InputController {
       return;
     }
 
-    const pos = this.worldTile(screenX, screenY);
-    if (!pos || !inBounds(this.state.office, pos)) {
+    const pos = this.pickTile(screenX, screenY);
+    if (!pos) {
       this.selectedEmployeeId = null;
       return;
     }
@@ -70,12 +73,22 @@ export class InputController {
   handleRightClick(screenX: number, screenY: number): void {
     if (!this.guardCommon(screenX, screenY)) return;
 
-    const pos = this.worldTile(screenX, screenY);
-    if (pos && inBounds(this.state.office, pos) && this.selectedEmployeeId !== null) {
+    const pos = this.pickTile(screenX, screenY);
+    if (pos && this.selectedEmployeeId !== null) {
       const zone = zoneAt(this.state, pos);
       if (zone) this.dispatch({ kind: 'assign', employeeId: this.selectedEmployeeId, pos });
     }
     this.selectedEmployeeId = null;
+  }
+
+  /** Pivote le poste sous le curseur, ou celui de l'employé sélectionné. */
+  private rotateAt(screenX: number, screenY: number): void {
+    if (this.hud.isMenuOpen()) return;
+    const pos = screenX <= PLAYER_W ? this.pickTile(screenX, screenY) : null;
+    const zone =
+      (pos && zoneAt(this.state, pos)) ??
+      this.state.zones.find((z) => this.selectedEmployeeId !== null && z.assignedEmployeeId === this.selectedEmployeeId);
+    if (zone) this.dispatch({ kind: 'rotateZone', zoneId: zone.id });
   }
 
   // ---- Private helpers ----
@@ -83,7 +96,7 @@ export class InputController {
   /** Vérifie les conditions bloquantes communes aux deux types de clic. Retourne false si bloqué. */
   private guardCommon(screenX: number, screenY: number): boolean {
     if (screenX < 0 || screenX > CANVAS.width || screenY < 0 || screenY > CANVAS.height) return false;
-    if (screenX > CANVAS.width / 2) return false; // zone du board IA — ignorer
+    if (screenX > PLAYER_W) return false; // zone du board IA — ignorer
     if (this.state.gameOver) return false;
     if (this.hud.isMenuOpen()) {
       this.hud.closeOverlay();
@@ -94,12 +107,6 @@ export class InputController {
       return false;
     }
     return true;
-  }
-
-  /** Convertit les coordonnées écran en position monde → case grille. */
-  private worldTile(screenX: number, screenY: number): GridPos | null {
-    const world = this.camera.getWorldPoint(screenX, screenY);
-    return this.getProjection().screenToTile(world.x, world.y);
   }
 
   private handleGridLeftClick(pos: GridPos): void {
