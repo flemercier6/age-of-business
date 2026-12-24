@@ -2,7 +2,7 @@
 import math
 import random
 
-from kit import ball, box, cyl, group, lamp, lathe, mesh, rod, torus
+from kit import ball, box, cyl, group, lamp, lathe, mesh, rod, smooth, text, tilted, torus
 
 PI = math.pi
 
@@ -244,7 +244,8 @@ def person(profile, job, seated):
     # Base aplatie : la figurine repose vraiment sur l'assise, elle ne roule pas.
     prof = [(0, FLAT)] + [(drop_radius(z0 + (DROP_TOP - z0) * (.5 - .5 * math.cos(PI * i / n))),
              z0 + (DROP_TOP - z0) * (.5 - .5 * math.cos(PI * i / n))) for i in range(n + 1)]
-    prof = prof[:1] + [(r, z) for r, z in prof[1:] if z >= FLAT]
+    top = CAP_Z + .03 if profile == 'stagiaire' else 1    # la pointe disparait sous la casquette
+    prof = prof[:1] + [(r, z) for r, z in prof[1:] if FLAT <= z <= top]
     lathe(prof, (0, 0, 0), skin)
     for s in (-1, 1):                                 # pieds, mains
         if seated:                                    # jambes qui pendent devant l'assise
@@ -274,7 +275,7 @@ def person(profile, job, seated):
         rod(p, q, .003, 'mouth')
 
     {'engineering': _dev, 'marketing': _marketer, 'sales': _seller}.get(job, lambda: None)()
-    {'cofounder': _bulb, 'stagiaire': _sprout, 'manager': _pennant, 'headOf': _crown}[profile]()
+    {'cofounder': _bulb, 'stagiaire': _cap, 'manager': _pennant, 'headOf': _crown}[profile]()
 
 
 def _dev():
@@ -323,12 +324,54 @@ def _seller():
     ball(.0125, (-.086, -.102, .149), 'graphite')
 
 
-def _sprout():
-    """Stagiaire : une pousse."""
-    t = DROP_TOP
-    rod((0, 0, t - .02), (.003, 0, t + .024), .006, 'leaf')
-    for s, k in ((1, 1), (-1, .85)):
-        ball(.04 * k, (s * .036 * k, -.002, t + .036), 'sprout', scale=(1.05, .62, .2), rot=(.3, -s * .5, 0))
+CAP_Z = .262                                          # bas de la casquette, au ras des yeux
+
+
+def _cap():
+    """Stagiaire : casquette multicolore a helice."""
+    R, H, up = .101, .108, .16                        # rayon, hauteur, inclinaison vers l'arriere
+    with tilted((0, 0, CAP_Z), -up):
+        # Calotte : six panneaux de tissu, la couture centrale face au visage
+        for k, c in enumerate(('cap_r', 'cap_b', 'cap_y', 'cap_r', 'cap_b', 'cap_y')):
+            n, m = 8, 10
+            verts, faces = [], []
+            for i in range(m + 1):
+                t = PI / 2 * i / m
+                for q in range(n + 1):
+                    a = -PI / 2 + (k + q / n) * PI / 3
+                    r = R * math.cos(t) ** .8
+                    verts.append((r * math.cos(a), r * math.sin(a), H * math.sin(t)))
+            for i in range(m):
+                for q in range(n):
+                    v = i * (n + 1) + q
+                    faces.append((v, v + 1, v + n + 2, v + n + 1))
+            smooth(mesh(verts, faces, c))
+            a = -PI / 2 + k * PI / 3                  # couture
+            pts = [(R * 1.004 * math.cos(PI / 2 * i / m) ** .8 * math.cos(a),
+                    R * 1.004 * math.cos(PI / 2 * i / m) ** .8 * math.sin(a), H * math.sin(PI / 2 * i / m)) for i in range(m + 1)]
+            for p, q in zip(pts, pts[1:]):
+                rod(p, q, .0012, 'cap_b')
+        # Visiere courte et relevee : la camera plonge, elle ne doit pas cacher les yeux
+        verts, faces, n = [], [], 20
+        for z in (.004, -.004):
+            for i in range(n + 1):
+                a = -PI / 2 + (i / n - .5) * 2.5
+                out = R + .06 * math.cos((i / n - .5) * PI) ** .55
+                verts += [(.96 * R * math.cos(a), .96 * R * math.sin(a), z),
+                          (out * math.cos(a), out * math.sin(a), z - .006)]
+        k = 2 * (n + 1)
+        for i in range(n):
+            v = 2 * i
+            faces += [(v, v + 1, v + 3, v + 2), (k + v, k + v + 2, k + v + 3, k + v + 1),
+                      (v + 1, k + v + 1, k + v + 3, v + 3)]
+        mesh(verts, faces, 'cap_g')
+        # Perles et helice a deux pales
+        for i, c in enumerate(('orange', 'cap_y', 'cap_r')):
+            ball(.0105, (0, 0, H + .004 + i * .0135), c, scale=(1, 1, .75))
+        with group((0, 0, H + .046), .2):
+            ball(.0095, (0, 0, 0), 'cap_b')
+            for s in (-1, 1):
+                ball(1, (s * .062, 0, 0), 'cap_h', scale=(.06, .023, .0035), rot=(s * .2, 0, 0))
 
 
 def _pennant():
@@ -400,6 +443,58 @@ def round_table(r=.19, h=.15, c='wood_l'):
 def rug(w, d, c='rug', border='rug_d'):
     box((w, d, .008), (0, 0, .004), border, bevel=.003)
     box((w - .07, d - .07, .008), (0, 0, .0065), c, bevel=.003)
+
+
+def pole_carpet(kind, w, d, k=1.0):
+    """Tapis d'un pole, centre a l'origine, avec son nom sur le bord avant (`k` = taille du nom)."""
+    m, name = {'engineering': ('pole_e', 'ENGINEERING'), 'marketing': ('pole_m', 'MARKETING'),
+               'sales': ('pole_s', 'SALES')}[kind]
+    band = .17 * k
+    sheet = lambda y0, y1, c: mesh([(-w / 2, y0, .004), (w / 2, y0, .004), (w / 2, y1, .004), (-w / 2, y1, .004)],
+                                   [(0, 1, 2, 3)], c)
+    # Une seule epaisseur et des opacites relatives : le nom reste plus net que le tapis.
+    sheet(-d / 2 + band, d / 2, m + '@.65')
+    sheet(-d / 2, -d / 2 + band, m + '_d@.85')
+    y = -d / 2 + band / 2
+    cyl(.03 * k, .002, (-w / 2 + .11 * k, y, .006), 'linen', bevel=0)
+    text(name, .088 * k, (-w / 2 + .19 * k, y - .044 * k, .007), 'linen')
+
+
+def pole_panel(kind, w=1.4, h=.4):
+    """Grand panneau sur pied derriere un pole (plan XZ, face -Y) : son mur de travail."""
+    r = random.Random(5)
+    for s in (-1, 1):
+        box((.03, .12, .014), (s * (w / 2 - .06), 0, .007), 'wood_m', bevel=.003)
+        box((.022, .022, h), (s * (w / 2 - .06), .012, h / 2), 'wood_m', bevel=.003)
+    H = h - .07
+    at = lambda u, v: (u * w, -.0135, .07 + H / 2 + v * H)
+    box((w, .022, H), (0, 0, .07 + H / 2), 'wood_l', bevel=.005)
+    face = {'engineering': 'charcoal', 'marketing': 'linen', 'sales': 'white'}[kind]
+    box((w - .04, .004, H - .04), (0, -.0115, .07 + H / 2), face, bevel=0)
+    if kind == 'engineering':                         # tableau des taches, trois colonnes
+        for c in range(3):
+            x = -.32 + c * .32
+            box((.24 * w, .003, .012), at(x, .36), 'glow:%s:1' % ('#ffd479', '#7fd0ff', '#8dffb0')[c], bevel=0)
+            for i in range((4, 3, 4)[c]):
+                L = r.uniform(.6, 1)
+                box((.24 * w, .003, .045), at(x, .19 - i * .185), 'mist_d', bevel=.001)
+                box((.17 * w * L, .003, .009), (at(x, 0)[0] - .02, -.0155, at(0, .19 - i * .185)[2]), 'white', bevel=0)
+    elif kind == 'marketing':                         # mur d'inspirations
+        cols = ('coral', 'yellow', 'sky_b', 'pink', 'mint', 'orange', 'purple', 'cream')
+        n = int((w - .1) / .075)
+        for i in range(n):
+            for j in range(4):
+                if r.random() < .1:
+                    continue
+                box((.054, .003, .052), at((i - (n - 1) / 2) * .075 / w, .33 - j * .22), r.choice(cols),
+                    rot=(0, r.uniform(-.05, .05), 0), bevel=0)
+    else:                                             # courbe des ventes et classement
+        for i, v in enumerate((.18, .26, .24, .38, .46, .62, .78)):
+            box((.045, .003, v * H), (-.4 * w + i * .068, -.0145, .1 + v * H / 2), 'coral' if i == 6 else 'sales', bevel=0)
+        for i in range(4):
+            ball(.014, at(.14, .3 - i * .2), ('gold', 'steel', 'wood_m', 'mist_d')[i], scale=(1, .3, 1))
+            box(((.24 - i * .04) * w, .003, .018), (at(.18, 0)[0] + (.12 - i * .02) * w, -.0145, at(0, .3 - i * .2)[2]),
+                'graphite', bevel=0)
 
 
 def floor_lamp():

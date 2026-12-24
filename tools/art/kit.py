@@ -6,6 +6,7 @@ Repere monde : 1 unite = 1 case. X = axe COL (bas-droite de l'ecran),
 a 30 degres : une case se projette en losange 2:1, comme IsoProjection.ts.
 """
 import math
+import os
 import random
 
 import bpy
@@ -107,15 +108,21 @@ PALETTE = {
     'mist_d': ('#7e8aa3', 0.75),
     'charcoal': ('#35343c', 0.7), 'pink': ('#e79aa6', 0.7), 'mint': ('#9cc8a8', 0.7),
     'sky_b': ('#86a9cf', 0.7), 'gloss': ('#0d0b0b', 0.05), 'blush': ('#f08a86', 0.7),
-    'mouth': ('#4a2a2a', 0.5), 'frame': ('#2a2523', 0.3), 'sprout': ('#6cbf5f', 0.45),
+    'mouth': ('#4a2a2a', 0.5), 'frame': ('#2a2523', 0.3),
+    'cap_r': ('#d23a30', 0.75), 'cap_y': ('#f2b90f', 0.75), 'cap_b': ('#27409c', 0.75),   # casquette
+    'cap_g': ('#2b9468', 0.75), 'cap_h': ('#2f86ea', 0.25),
     'rug': ('#e6ddcf', 1.0), 'rug_d': ('#cfc2ae', 1.0),
+    'pole_e_d': ('#2d3446', 1.0), 'pole_m_d': ('#5c3a37', 1.0), 'pole_s_d': ('#2f4236', 1.0),
     'door': ('#d9d2c4', 0.6), 'slab': ('#4a3324', 0.8), 'slab_c': ('#6f6a63', 0.9),
 }
 
 
 def mat(name):
+    """Matiere de la palette ; `nom@.5` = la meme a 50 % d'opacite."""
     if name in _mats:
         return _mats[name]
+    full = name
+    name, _, alpha = name.partition('@')
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes['Principled BSDF']
@@ -151,7 +158,9 @@ def mat(name):
         b.inputs['Roughness'].default_value = rough
         if name in ('steel', 'gold'):
             b.inputs['Metallic'].default_value = 0.75
-    _mats[name] = m
+    if alpha:
+        b.inputs['Alpha'].default_value = float(alpha)
+    _mats[full] = m
     return m
 
 
@@ -245,6 +254,9 @@ TEXTURED = {
     'parquet': _parquet,
     'bricks': _bricks,
     'concrete': _noise_two('#8f8a82', '#aaa59b', 1.6, 0.75),
+    'pole_e': _noise_two('#454f68', '#525d78', 55, 1.0),           # tapis des poles, tons sourds
+    'pole_m': _noise_two('#875a56', '#966763', 55, 1.0),
+    'pole_s': _noise_two('#4a6252', '#57705e', 55, 1.0),
     'foliage': _noise_two('#3a6338', '#5f9150', 9, 0.5),
 }
 
@@ -333,6 +345,26 @@ def mesh(verts, faces, m):
     return _finish(o, m)
 
 
+def text(s, h, loc, m, rz=0.0):
+    """Texte pose a plat au sol, cale a gauche ; `h` = hauteur des capitales."""
+    path = os.path.join(bpy.utils.system_resource('DATAFILES'), 'fonts', 'Inter.woff2')
+    cu = bpy.data.curves.new('text', 'FONT')
+    cu.font = bpy.data.fonts.load(path, check_existing=True)
+    cu.body, cu.size, cu.align_y = s, h / .73, 'BOTTOM_BASELINE'
+    cu.offset, cu.space_character = h * .02, 1.14
+    o = bpy.data.objects.new('text', cu)
+    o.location, o.rotation_euler = loc, (0, 0, rz)
+    bpy.context.scene.collection.objects.link(o)
+    cu.materials.append(mat(m))
+    return o
+
+
+def smooth(o):
+    for p in o.data.polygons:
+        p.use_smooth = True
+    return o
+
+
 def lamp(loc, energy, color=(1, 0.72, 0.42), radius=0.05):
     li = bpy.data.lights.new('p', 'POINT')
     li.energy, li.color, li.shadow_soft_size = energy, color, radius
@@ -361,6 +393,15 @@ class group:
         e.location = self.loc
         e.rotation_euler = (0, 0, self.rz)
         e.scale = (self.scale,) * 3
+        self.empty = e
+
+
+class tilted(group):
+    """Comme group, mais penche d'avant en arriere (rotation autour de X)."""
+
+    def __exit__(self, *_):
+        super().__exit__()
+        self.empty.rotation_euler = (self.rz, 0, 0)
 
 
 rng = random.Random(7)

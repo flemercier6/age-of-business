@@ -1,26 +1,30 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/gamestate';
+import { poleAt } from '../core/office';
 import { zoneAt } from '../core/selectors';
 import type { GridPos } from '../core/types';
 import type { Projection } from './projection/Projection';
 import { addSprite, placeSprite } from './sprites';
-import { COLORS, DEPTH, DPR } from './theme';
+import { CARPET_ALPHA, COLORS, DEPTH, DPR } from './theme';
 
 type Pt = { x: number; y: number };
 
 const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
 /**
- * Dessine la pièce (sol, murs, décor : une image pré-rendue par bureau), les
- * repères au sol des cases libres et la surbrillance de la case survolée.
+ * Dessine la pièce (sol, murs, décor) et les tapis des pôles, deux images
+ * pré-rendues par bureau, puis les repères des places libres et la surbrillance
+ * de la case survolée.
  */
 export class BoardRenderer {
   private room: Phaser.GameObjects.Image;
+  private carpet: Phaser.GameObjects.Image;
   private marks: Phaser.GameObjects.Graphics;
   private outline: Phaser.GameObjects.Graphics;
 
   constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer) {
     this.room = addSprite(scene, layer, 'room_garage').setDepth(DEPTH.room);
+    this.carpet = addSprite(scene, layer, 'carpet_garage').setDepth(DEPTH.carpet);
     this.marks = scene.add.graphics().setDepth(DEPTH.floorMarks);
     this.outline = scene.add.graphics().setDepth(DEPTH.outline);
     layer.add([this.marks, this.outline]);
@@ -29,6 +33,8 @@ export class BoardRenderer {
   sync(state: GameState, proj: Projection, hoveredTile: GridPos | null, selectedId: number | null): void {
     const origin = proj.tileToScreen({ row: 0, col: 0 });
     placeSprite(this.room, `room_${state.office.level}`, origin.x, origin.y, proj.tileWidth);
+    placeSprite(this.carpet, `carpet_${state.office.level}`, origin.x, origin.y, proj.tileWidth);
+    this.carpet.setAlpha(CARPET_ALPHA[state.office.level]);
 
     this.marks.clear();
     this.outline.clear();
@@ -36,6 +42,7 @@ export class BoardRenderer {
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const pos = { row, col };
+        if (!poleAt(state.office, pos)) continue; // allée
         const hovered = hoveredTile?.row === row && hoveredTile?.col === col;
         const zone = zoneAt(state, pos);
         if (!zone) {
@@ -49,11 +56,19 @@ export class BoardRenderer {
     }
   }
 
-  /** Case libre : quatre équerres au sol ; au survol, dalle claire et « + ». */
+  /** Place libre : quatre équerres sur le tapis ; au survol, dalle claire et « + ». */
   private drawFreeTile(proj: Projection, pos: GridPos, hovered: boolean): void {
     const g = this.marks;
-    const c = proj.tileToScreen(pos);
-    const poly = proj.tilePolygon(pos).map((p) => lerp(c, p, 0.92));
+    // Décalée vers le fond : le nom du pôle est écrit sur le bord avant du tapis.
+    const { row, col } = { row: pos.row - 0.07, col: pos.col };
+    const c = proj.tileToScreen({ row, col });
+    const r = 0.31;
+    const poly = [
+      { row: row - r, col: col - r },
+      { row: row - r, col: col + r },
+      { row: row + r, col: col + r },
+      { row: row + r, col: col - r },
+    ].map((p) => proj.tileToScreen(p));
 
     g.fillStyle(COLORS.floorMark, hovered ? 0.3 : 0.08);
     g.fillPoints(poly, true);

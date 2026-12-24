@@ -63,7 +63,7 @@ export const COLORS = {
 /** Couleur de pastille des départements, lisible sur une étiquette blanche. */
 export const ZONE_DOT: Record<ZoneType, number> = {
   engineering: 0x4f7fc9,
-  marketing: 0xd9992b,
+  marketing: 0xcf6a58,
   sales: 0x4b9a5b,
 };
 
@@ -83,6 +83,10 @@ export const PROFILE_LABEL: Record<EmployeeProfile | 'cofounder', string> = {
 /** Amplitude du petit saut quand un poste pivote (1 = arrivée d'un employé). */
 export const ROTATE_HOP = 0.3;
 
+/** Opacité des tapis des pôles : le sol reste visible au travers. Plus forte au
+ *  bureau, où le rose et le parquet se confondraient. (1 = ~65 % réels, voir pole_carpet.) */
+export const CARPET_ALPHA: Record<OfficeLevel, number> = { garage: 0.7, office: 0.9 };
+
 /** Opacité du mobilier d'un département construit mais sans employé. */
 export const EMPTY_DESK_ALPHA = 0.5;
 
@@ -92,8 +96,9 @@ export const EMPTY_DESK_ALPHA = 0.5;
  */
 export const DEPTH = {
   room: 0,
-  floorMarks: 1,
-  outline: 2,
+  carpet: 1,
+  floorMarks: 2,
+  outline: 3,
   /** `d` = row + col de la case. */
   prop: (d: number) => 10 + d * 5,
   station: (d: number, part: StationPart, rotation: Rotation) =>

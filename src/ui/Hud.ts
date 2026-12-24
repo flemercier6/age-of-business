@@ -2,6 +2,7 @@ import type { Balance } from '../config/balance';
 import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
 import type { GameState } from '../core/gamestate';
+import { poleAt, poleCells } from '../core/office';
 import {
   brandSalesMultiplier,
   burnRate,
@@ -32,8 +33,6 @@ export class Hud {
   private btnRelocate!: HTMLButtonElement;
   private btnRotate!: HTMLButtonElement;
 
-  private buildPos: GridPos | null = null;
-  private buildMenuOpen = false;
   private zoneMenuZoneId: number | null = null;
   /** Poste de l'employé sélectionné, cible du bouton « Pivoter ». */
   private selectedZoneId: number | null = null;
@@ -101,38 +100,38 @@ export class Hud {
     return this.overlayEl.classList.contains('active');
   }
 
+  /** Place libre d'un pôle : propose d'y installer un poste de ce département. */
   openBuildMenu(pos: GridPos): void {
-    if (this.gameOverShown) return;
-    this.buildPos = pos;
-    this.buildMenuOpen = true;
+    const s = this.lastState;
+    const pole = s && poleAt(s.office, pos);
+    if (this.gameOverShown || !pole) return;
     const b = this.balance;
-    const z = b.zones;
+    const role: Record<ZoneType, string> = {
+      engineering: 'Produit de la TECH, pour lancer puis améliorer le MVP.',
+      marketing: `Accélère tous vos Sales (+${Math.round(marketingSalesBonus(b) * 100)} %), coûte ${b.zones.marketing.cashCostPerSec}&nbsp;$/s.`,
+      sales: 'Acquiert des CLIENTS, une fois le MVP lancé.',
+    };
+    const used = s.zones.filter((z) => z.type === pole).length;
     this.overlayEl.innerHTML = `
       <div class="modal">
-        <h2>Construire une zone</h2>
-        <p>Case (ligne ${pos.row}, col ${pos.col})</p>
+        <h2>Pôle ${this.zoneTypeLabel(pole)}</h2>
+        <p>${role[pole]}<br>Postes installés : ${used} sur ${poleCells(s.office, pole).length}</p>
         <div class="options">
-          ${this.buildOption('engineering', 'Engineering — produit de la TECH', z.engineering.buildCost)}
-          ${this.buildOption('marketing', `Marketing — accélère tous vos Sales (+${Math.round(marketingSalesBonus(b) * 100)} %), coûte ${z.marketing.cashCostPerSec} $/s`, z.marketing.buildCost)}
-          ${this.buildOption('sales', 'Sales — acquiert des CLIENTS (requiert le MVP)', z.sales.buildCost)}
+          <button id="build-ok" class="${this.zoneClass(pole)}">Installer un poste<span class="cost">${b.zones[pole].buildCost} $</span></button>
           <button id="build-cancel">Annuler</button>
         </div>
       </div>
     `;
-    this.overlayEl.querySelectorAll<HTMLButtonElement>('button[data-zone]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const zoneType = btn.dataset.zone as ZoneType;
-        if (this.buildPos) this.dispatch({ kind: 'buildZone', pos: this.buildPos, zoneType });
-        this.closeOverlay();
-      });
+    document.getElementById('build-ok')?.addEventListener('click', () => {
+      this.dispatch({ kind: 'buildZone', pos });
+      this.closeOverlay();
     });
     document.getElementById('build-cancel')?.addEventListener('click', () => this.closeOverlay());
     this.overlayEl.classList.add('active');
   }
 
-  private buildOption(zone: ZoneType, label: string, cost: number): string {
-    const cls = zone === 'engineering' ? 'zone-eng' : zone === 'marketing' ? 'zone-mkt' : 'zone-sales';
-    return `<button class="${cls}" data-zone="${zone}">${label}<span class="cost">${cost} $</span></button>`;
+  private zoneClass(zone: ZoneType): string {
+    return zone === 'engineering' ? 'zone-eng' : zone === 'marketing' ? 'zone-mkt' : 'zone-sales';
   }
 
   /** Ouvre le menu de recrutement / gestion d'une zone cliquée. */
@@ -338,9 +337,7 @@ export class Hud {
   }
 
   closeOverlay(): void {
-    this.buildMenuOpen = false;
     this.zoneMenuZoneId = null;
-    this.buildPos = null;
     this.overlayEl.innerHTML = '';
     this.overlayEl.classList.remove('active');
   }

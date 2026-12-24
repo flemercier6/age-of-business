@@ -9,6 +9,8 @@ export const SPRITES = {
   back_sales_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   back_sales_3: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   build: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
+  carpet_garage: { ax: 0.37465, ay: 0.47833, size: 3.98895 },
+  carpet_office: { ax: 0.50000, ay: 0.40257, size: 6.01895 },
   chair_engineering_0: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   chair_engineering_1: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
   chair_engineering_2: { ax: 0.39062, ay: 0.55358, size: 0.32914 },
@@ -88,7 +90,7 @@ export const SPRITES = {
   prop_engineering: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_marketing: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
   prop_sales: { ax: 0.40000, ay: 0.60436, size: 0.80000 },
-  room_garage: { ax: 0.42819, ay: 0.51108, size: 3.48145 },
+  room_garage: { ax: 0.37465, ay: 0.47833, size: 3.98895 },
   room_office: { ax: 0.50000, ay: 0.40257, size: 6.01895 },
 } as const;
 
@@ -106,6 +108,6 @@ export const SEATS = [
 // Emprise de chaque piece (murs compris) autour du centre de la case (0,0),
 // en largeurs de case : sert a la cadrer a l'ecran.
 export const ROOM_BOUNDS = {
-  garage: { left: -1.4650, right: 1.9650, top: -1.2451, bottom: 1.1680 },
+  garage: { left: -1.4650, right: 2.4650, top: -1.2451, bottom: 1.4180 },
   office: { left: -2.9650, right: 2.9650, top: -1.2451, bottom: 2.4180 },
 } as const;

@@ -1,9 +1,9 @@
 import type { Balance } from '../config/balance';
 import { createEmployee } from './employee';
 import type { GameState } from './gamestate';
-import { inBounds } from './office';
+import { createOffice, poleAt, poleCells } from './office';
 import { population, zoneAt } from './selectors';
-import type { EmployeeProfile, GridPos, Rotation, ZoneType } from './types';
+import type { EmployeeProfile, GridPos, Rotation } from './types';
 import { createZone } from './zone';
 
 /**
@@ -12,7 +12,7 @@ import { createZone } from './zone';
  * là qu'est centralisée la règle "aucun ordre pendant la pause".
  */
 export type Command =
-  | { kind: 'buildZone'; pos: GridPos; zoneType: ZoneType }
+  | { kind: 'buildZone'; pos: GridPos }
   | { kind: 'assign'; employeeId: number; pos: GridPos }
   | { kind: 'unassign'; employeeId: number }
   | { kind: 'recruit'; profile: EmployeeProfile; zoneId: number }
@@ -35,7 +35,7 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
 
   switch (cmd.kind) {
     case 'buildZone':
-      return buildZone(s, cmd.pos, cmd.zoneType, b);
+      return buildZone(s, cmd.pos, b);
     case 'assign':
       return assign(s, cmd.employeeId, cmd.pos);
     case 'unassign':
@@ -64,8 +64,10 @@ function upgradeMvp(s: GameState, b: Balance): CommandResult {
   return ok();
 }
 
-function buildZone(s: GameState, pos: GridPos, type: ZoneType, b: Balance): CommandResult {
-  if (!inBounds(s.office, pos)) return fail('Hors de la grille');
+/** Installe un poste. Son département est celui du pôle auquel appartient la case. */
+function buildZone(s: GameState, pos: GridPos, b: Balance): CommandResult {
+  const type = poleAt(s.office, pos);
+  if (!type) return fail('Aucun pôle ici');
   if (zoneAt(s, pos)) return fail('Case déjà occupée');
   const cost = b.zones[type].buildCost;
   if (s.resources.cash < cost) return fail('CASH insuffisant');
@@ -151,13 +153,13 @@ function relocate(s: GameState, b: Balance): CommandResult {
   if (s.office.level !== 'garage') return fail('Déjà au niveau maximum');
   if (s.resources.cash < b.offices.relocateCost) return fail('CASH insuffisant');
   s.resources.cash -= b.offices.relocateCost;
-  const next = b.offices.office;
-  // Les zones déjà placées sont conservées (la grille s'agrandit autour).
-  s.office = {
-    level: 'office',
-    rows: next.rows,
-    cols: next.cols,
-    populationCap: next.populationCap,
+  s.office = createOffice('office', b);
+  // Chaque poste rejoint son pôle dans les nouveaux locaux (plus grands pour chacun).
+  const free = {
+    engineering: poleCells(s.office, 'engineering'),
+    marketing: poleCells(s.office, 'marketing'),
+    sales: poleCells(s.office, 'sales'),
   };
+  for (const zone of s.zones) zone.pos = free[zone.type].shift() ?? zone.pos;
   return ok();
 }

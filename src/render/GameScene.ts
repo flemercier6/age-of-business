@@ -13,7 +13,7 @@ import { IsoProjection } from './projection/IsoProjection';
 import { preloadSprites } from './sprites';
 import { AI_W, CANVAS, COLORS, computeBoardLayout, DPR, HUD_BOT_H, HUD_TOP_H, LABEL_FONT, PLAYER_W } from './theme';
 import { ZoneRenderer } from './ZoneRenderer';
-import { inBounds } from '../core/office';
+import { poleAt } from '../core/office';
 import type { GridPos, OfficeLevel } from '../core/types';
 
 /** Au-delà, les sprites pré-rendus deviennent flous. */
@@ -175,13 +175,13 @@ export class GameScene extends Phaser.Scene {
     return new IsoProjection(l.originX, l.originY, l.tileWidth, l.tileHeight);
   }
 
-  /** Point ÉCRAN → case visée (personnage d'abord, sinon le sol), ou null. */
+  /** Point ÉCRAN → case d'un pôle (personnage d'abord, sinon le sol), ou null. */
   private pickTile(screenX: number, screenY: number): GridPos | null {
     const world = this.cameras.main.getWorldPoint(screenX, screenY);
     const pos =
       this.employeesR.characterHitTest(this.state, this.projection, world.x, world.y) ??
       this.projection.screenToTile(world.x, world.y);
-    return inBounds(this.state.office, pos) ? pos : null;
+    return poleAt(this.state.office, pos) ? pos : null; // rien à faire dans les allées
   }
 
   private setupCameraInput(): void {

@@ -1,6 +1,7 @@
 import type { Balance } from '../config/balance';
 import { applyCommand, type Command } from './commands';
 import type { GameState } from './gamestate';
+import { poleCells } from './office';
 import { population, unassignedEmployees, zoneAt } from './selectors';
 import type { GridPos, ZoneType } from './types';
 
@@ -50,37 +51,31 @@ function staffZone(s: GameState, b: Balance): Command | null {
 
 /** Déménage une fois le garage plein et occupé, quand les clients commencent à payer. */
 function relocate(s: GameState, b: Balance): Command | null {
-  const full = population(s) >= s.office.populationCap;
+  const staffed = s.zones.every((z) => z.assignedEmployeeId !== null);
+  const full = staffed && (s.zones.length >= s.office.populationCap || !nextCell(s, b));
   const ready = s.office.level === 'garage' && s.flags.mvpLaunched && full;
   return ready && canAfford(s, b.offices.relocateCost, b) ? { kind: 'relocate' } : null;
 }
 
-/** Construit la prochaine zone, seulement s'il y a de quoi l'occuper ensuite. */
+/** Construit le prochain poste, seulement s'il y a de quoi l'occuper ensuite. */
 function buildZone(s: GameState, b: Balance): Command | null {
   if (s.zones.length >= s.office.populationCap) return null;
-  const pos = nextEmptyCell(s);
-  if (!pos) return null;
-  const zoneType = nextZoneType(s, b);
+  const next = nextCell(s, b);
+  if (!next) return null;
   const vacant = s.zones.filter((z) => z.assignedEmployeeId === null).length + 1;
   const toRecruit = Math.max(0, vacant - unassignedEmployees(s).length);
-  const cost = b.zones[zoneType].buildCost + toRecruit * b.profiles.manager.cashCost;
-  return canAfford(s, cost, b) ? { kind: 'buildZone', pos, zoneType } : null;
+  const cost = b.zones[next.type].buildCost + toRecruit * b.profiles.manager.cashCost;
+  return canAfford(s, cost, b) ? { kind: 'buildZone', pos: next.pos } : null;
 }
 
 /** Engineering d'abord (TECH du MVP), un Sales, le reste de l'Engineering, puis des Sales. */
-function nextZoneType(s: GameState, b: Balance): ZoneType {
+function nextCell(s: GameState, b: Balance): { type: ZoneType; pos: GridPos } | null {
   const count = (type: ZoneType) => s.zones.filter((z) => z.type === type).length;
-  const engineering = count('engineering');
-  if (engineering === 0) return 'engineering';
-  if (count('sales') === 0) return 'sales';
-  return engineering < b.competition.ai.engineeringZones ? 'engineering' : 'sales';
-}
-
-function nextEmptyCell(s: GameState): GridPos | null {
-  for (let row = 0; row < s.office.rows; row++) {
-    for (let col = 0; col < s.office.cols; col++) {
-      if (!zoneAt(s, { row, col })) return { row, col };
-    }
+  const wantsEngineering =
+    count('engineering') === 0 || (count('sales') > 0 && count('engineering') < b.competition.ai.engineeringZones);
+  for (const type of wantsEngineering ? (['engineering', 'sales'] as const) : (['sales'] as const)) {
+    const pos = poleCells(s.office, type).find((p) => !zoneAt(s, p));
+    if (pos) return { type, pos };
   }
   return null;
 }

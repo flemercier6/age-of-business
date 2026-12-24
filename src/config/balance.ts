@@ -148,20 +148,24 @@ export const BALANCE = {
   /**
    * Bureaux (V1 : 2 niveaux). Le plafond de population vient DU BUREAU.
    * On indexe par niveau ('garage' | 'office') ; relocateCost est à part.
+   *
+   * `plan` : une chaîne par rangée, une lettre par case. Chaque case appartient
+   * à un pôle et ne reçoit que des postes de ce pôle.
+   *   E = Engineering, M = Marketing, S = Sales, . = allée (rien à construire)
+   * Les tapis sont des images pré-rendues : après une modification, relancer
+   * `tools/art/render.py room carpet` (il lit ce plan).
    */
   offices: {
     garage: {
-      rows: 2,
-      cols: 3,
+      plan: ['SSSS', 'EEMM'],
       /** Plafond de population (nombre max d'employés). */
       populationCap: 6,
     },
     office: {
-      rows: 5,
-      cols: 5,
+      plan: ['SSSSS', 'SSSSS', '.....', 'EE.MM', 'EE.MM'],
       populationCap: 12,
     },
-    /** Coût CASH du "Déménager" (Garage -> Bureau). Les zones sont conservées. */
+    /** Coût CASH du "Déménager" (Garage -> Bureau). Les postes rejoignent leur pôle. */
     relocateCost: 6000,
   },
 

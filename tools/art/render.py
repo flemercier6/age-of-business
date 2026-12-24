@@ -8,6 +8,7 @@ Genere tous les sprites du plateau dans public/assets + src/render/spriteManifes
 """
 import math
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +43,18 @@ CHARACTER = (256, 560)                # rendu a l'echelle 1, reduit de DESK_K a 
 ROTATIONS = range(4)
 CHAIR = {'engineering': 'navy', 'marketing': 'coral', 'sales': 'sales_d'}
 CHAR_YAW = (33, 57, 160, 290)
+
+
+def read_plans():
+    """Decoupage en poles de chaque bureau, lu dans balance.ts (seule source)."""
+    with open(os.path.join(ROOT, 'src', 'config', 'balance.ts')) as f:
+        found = re.findall(r"(garage|office): \{\s*plan: \[(.*?)\]", f.read())
+    return {level: re.findall(r"'([EMS.]+)'", rows) for level, rows in found}
+
+
+PLANS = read_plans()
+SIZE = {level: (len(plan), len(plan[0])) for level, plan in PLANS.items()}      # (rangees, colonnes)
+POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales'}
 
 # Marges de la piece autour de la grille, hauteur des murs (en cases)
 BACK, FRONT, WALL_H = 0.66, 0.14, 0.96
@@ -184,9 +197,22 @@ def skirting(x0, x1, y0, y1, m='white'):
     box((.016, y1 - y0, .06), (x0 + .008, (y0 + y1) / 2, .03), m, bevel=.003)
 
 
+def carpets(level):
+    """Un tapis par pole, pose sur le rectangle de ses cases. Image a part, cadree comme
+    la piece : son opacite se regle dans le jeu (CARPET_ALPHA, theme.ts)."""
+    gap, k = .035, {'garage': 1.0, 'office': 1.25}[level]    # k = taille des noms
+    for letter, kind in POLES.items():
+        cells = [(r, c) for r, line in enumerate(PLANS[level]) for c, x in enumerate(line) if x == letter]
+        rows, cols = [r for r, _ in cells], [c for _, c in cells]
+        r0, r1, c0, c1 = min(rows), max(rows), min(cols), max(cols)
+        assert len(cells) == (r1 - r0 + 1) * (c1 - c0 + 1), f'le pole {kind} doit former un rectangle'
+        with group(((c0 + c1) / 2, -(r0 + r1) / 2, 0)):
+            P.pole_carpet(kind, c1 - c0 + 1 - 2 * gap, r1 - r0 + 1 - 2 * gap, k)
+
+
 def room_garage():
     K = DECOR_K
-    x0, x1, y0, y1 = shell(2, 3, 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.42, .4, .38, .78)])
+    x0, x1, y0, y1 = shell(*SIZE['garage'], 'concrete', 'bricks', 'olive', 'slab_c', op_l=[(-.42, .4, .38, .78)])
     skirting(x0, x1, y0, y1, 'graphite')
 
     # --- mur de brique (gauche) : etabli, outils, velo, tableau blanc
@@ -227,11 +253,13 @@ def room_garage():
             P.carton(.17, .15, .11, 'carton_l')
     with group((2.08, y1 - .11, 0), 0, K):
         P.steel_shelf(.96, .98)
-    with group((2.5, y1 - .13, 0), 0, K):
-        P.plant(.6, 'white', 15, 3, .09)
+    with group((2.9, y1 - .1, 0)):
+        P.pole_panel('sales', .84, .5)
+    with group((3.46, y1 - .13, 0), 0, K):
+        P.plant(.74, 'white', 17, 3, .1)
 
     # guirlande d'ampoules
-    pts = [(-1.08 + i * .4, y1 - .02, .89 - .045 * math.sin(i % 4 / 3 * PI)) for i in range(10)]
+    pts = [(-1.08 + i * .4, y1 - .02, .89 - .045 * math.sin(i % 4 / 3 * PI)) for i in range(13)]
     pts = [p for p in pts if p[0] < x1]
     for p, q in zip(pts, pts[1:]):
         rod(p, q, .003, 'black')
@@ -242,7 +270,7 @@ def room_garage():
 def room_office():
     K = DECOR_K
     lw, rw = (-1.05, -2.3, -3.5), (1.7, 2.85, 4.0)    # centres des fenetres
-    x0, x1, y0, y1 = shell(5, 5, 'parquet', 'olive', 'olive', 'slab',
+    x0, x1, y0, y1 = shell(*SIZE['office'], 'parquet', 'olive', 'olive', 'slab',
                            op_l=[(c - .46, c + .46, .36, .8) for c in lw],
                            op_r=[(c - .46, c + .46, .36, .8) for c in rw])
     skirting(x0, x1, y0, y1, 'olive_d')
@@ -286,12 +314,8 @@ def room_office():
             P.mug('yellow')
     with group((3.16, y1 - .13, 0), 0, K):
         P.floor_lamp()
-    with group((3.46, y1 - .2, 0), .45, K):
-        P.armchair('linen')
-    with group((3.68, y1 - .33, 0), 0, K):
-        P.round_table(.13, .16)
-    with group((3.9, y1 - .2, 0), -.45, K):
-        P.armchair('linen')
+    with group((3.74, y1 - .3, 0)):
+        P.pole_panel('sales', .98, .46)
     with group((4.2, y1 - .12, 0), 0, K):
         P.plant(.74, 'coral', 17, 8, .1)
     with group((4.46, y1 - .13, 0), 0, K):
@@ -331,6 +355,23 @@ def room_office():
         P.plant(.6, 'white', 15, 12, .09)
 
 
+    # --- allees : le mur de travail de chaque pole, et des plantes entre les ilots
+    with group((.42, -2.42, 0)):
+        P.pole_panel('engineering', 1.3)
+    with group((-.38, -2.4, 0), 0, K):
+        P.plant(.62, 'white', 16, 21, .095)
+    with group((3.42, -2.42, 0)):
+        P.pole_panel('marketing', 1.3)
+    with group((4.24, -2.4, 0), 0, K):
+        P.plant(.62, 'white', 16, 22, .095)
+    with group((2.62, -2.36, 0), 0, K * 1.15):
+        P.corner_prop('marketing')
+    with group((1.98, -2.3, 0), 0, K):
+        P.plant(.66, 'coral', 17, 23, .1)
+    with group((2.0, -4.02, 0), 0, K):
+        P.plant(.6, 'white', 15, 24, .095)
+
+
 # --------------------------------------------------------------------- pilote
 def room_frame(rows, cols, width):
     """Cadre la piece dans une texture carree et renvoie (tile_px, cible)."""
@@ -360,8 +401,10 @@ def assets():
         for k in ZONES:
             for r in ROTATIONS:
                 yield f'char_{p}_{k}_{r}', (lambda p=p, k=k, r=r: char(p, k, r)), 'char'
-    yield 'room_garage', room_garage, (2, 3)
-    yield 'room_office', room_office, (5, 5)
+    yield 'room_garage', room_garage, SIZE['garage']
+    yield 'room_office', room_office, SIZE['office']
+    for level in PLANS:
+        yield f'carpet_{level}', (lambda level=level: carpets(level)), SIZE[level]
 
 
 def framing(kind, draft):
@@ -385,7 +428,7 @@ def export(png, webp):
 
 
 def room_bounds():
-    for name, rows, cols in (('garage', 2, 3), ('office', 5, 5)):
+    for name, (rows, cols) in SIZE.items():
         back, fc, fr = .5 + BACK + .13, cols - .5 + FRONT, rows - .5 + FRONT
         up = kit.COS30 / kit.SQRT2
         yield (f'  {name}: {{ left: {-(back + fr) / 2:.4f}, right: {(fc + back) / 2:.4f}, '

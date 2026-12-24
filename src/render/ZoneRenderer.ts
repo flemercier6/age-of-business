@@ -61,13 +61,12 @@ export class ZoneRenderer {
   }
 
   private createView(zone: Zone): ZoneView {
-    const d = zone.pos.row + zone.pos.col;
-    const progress = this.scene.add.graphics().setDepth(DEPTH.pill(d));
+    const progress = this.scene.add.graphics();
     this.layer.add(progress);
     return {
       pill: new Pill(this.scene, this.layer),
-      build: addSprite(this.scene, this.layer, 'build').setDepth(DEPTH.prop(d)),
-      prop: addSprite(this.scene, this.layer, `prop_${zone.type}`).setDepth(DEPTH.prop(d)),
+      build: addSprite(this.scene, this.layer, 'build'),
+      prop: addSprite(this.scene, this.layer, `prop_${zone.type}`),
       chair: addSprite(this.scene, this.layer, `chair_${zone.type}_${zone.rotation}`),
       chairBack: addSprite(this.scene, this.layer, `back_${zone.type}_2`),
       desk: addSprite(this.scene, this.layer, `desk_${zone.type}_${zone.rotation}`),
@@ -113,6 +112,10 @@ export class ZoneRenderer {
       placeSprite(v.chairBack, `back_${zone.type}_${rotation}`, x + seat.dx * w, y + seat.dy * w - lift, w);
     }
     placeSprite(v.desk, `desk_${zone.type}_${rotation}`, x, y - lift, w);
+    // La position change au déménagement : la profondeur se recalcule à chaque frame.
+    v.build.setDepth(DEPTH.prop(d));
+    v.prop.setDepth(DEPTH.prop(d));
+    v.progress.setDepth(DEPTH.pill(d));
     v.chair.setDepth(DEPTH.station(d, 'chair', rotation));
     v.chairBack.setDepth(DEPTH.station(d, 'chairBack', rotation));
     v.desk.setDepth(DEPTH.station(d, 'desk', rotation));
