@@ -29,6 +29,7 @@ export interface Playbook {
   headOfs: boolean;
   engineering: readonly number[];
   marketing: readonly number[];
+  hr: readonly number[];
   upgrades: number;
   teamBuildingBelow: number;
   amenities: readonly AmenityType[];
@@ -199,7 +200,7 @@ function buildZone(x: Situation): Command | null {
   return canAfford(x, cost, next.type) && canSustain(x, runningCost(x, next.type)) ? { kind: 'buildZone', pos: next.pos } : null;
 }
 
-/** Un Engineering (TECH du MVP), un Sales, puis l'Engineering et le Marketing visés, enfin des Sales. */
+/** Un Engineering (TECH du MVP), un Sales, puis l'Engineering, le Marketing et les RH visés, enfin des Sales. */
 function nextCell({ s, play }: Situation): { type: ZoneType; pos: GridPos } | null {
   const count = (type: ZoneType) => s.zones.filter((z) => z.type === type).length;
   const target = (perStage: readonly number[]) => perStage[Math.min(floorsOwned(s), perStage.length - 1)];
@@ -208,6 +209,7 @@ function nextCell({ s, play }: Situation): { type: ZoneType; pos: GridPos } | nu
   if (count('sales') === 0) wanted.push('sales');
   if (count('engineering') < target(play.engineering)) wanted.push('engineering');
   if (count('marketing') < target(play.marketing)) wanted.push('marketing');
+  if (count('hr') < target(play.hr)) wanted.push('hr');
   wanted.push('sales');
   for (const type of wanted) {
     const pos = poleCells(s.office, type).find((c) => !isOccupied(s, c));

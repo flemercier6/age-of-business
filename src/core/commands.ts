@@ -12,12 +12,14 @@ import {
   moodLevel,
   moodOf,
   nextFloor,
-  population,
+  raiseBlocker,
+  raiseCost,
+  recruitBlocker,
   recruits,
   teamBuildingCost,
   zoneAt,
 } from './selectors';
-import { hire } from './simulation';
+import { recruitAt, sit } from './simulation';
 import type { AmenityType, AttackType, EmployeeProfile, GridPos, Rotation } from './types';
 import { createZone } from './zone';
 
@@ -32,6 +34,7 @@ export type Command =
   | { kind: 'unassign'; employeeId: number }
   | { kind: 'recruit'; profile: EmployeeProfile; zoneId: number }
   | { kind: 'teamBuilding' }
+  | { kind: 'raise'; employeeId: number }
   | { kind: 'rotate'; id: number }
   | { kind: 'buildAmenity'; pos: GridPos; amenity: AmenityType }
   | { kind: 'removeAmenity'; id: number }
@@ -63,6 +66,8 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return recruit(s, cmd.profile, cmd.zoneId, b);
     case 'teamBuilding':
       return teamBuilding(s, b);
+    case 'raise':
+      return raise(s, cmd.employeeId, b);
     case 'rotate':
       return rotate(s, cmd.id, b);
     case 'buildAmenity':
@@ -154,8 +159,7 @@ function assign(s: GameState, employeeId: number, pos: GridPos): CommandResult {
     const old = s.zones.find((z) => z.id === emp.assignedZoneId);
     if (old) old.assignedEmployeeId = null;
   }
-  emp.assignedZoneId = zone.id;
-  zone.assignedEmployeeId = emp.id;
+  sit(emp, zone);
   return ok();
 }
 
@@ -170,24 +174,25 @@ function unassign(s: GameState, employeeId: number): CommandResult {
 }
 
 function recruit(s: GameState, profile: EmployeeProfile, zoneId: number, b: Balance): CommandResult {
-  if (population(s) >= s.office.space) return fail('Plus de place dans les locaux');
-
   const zone = s.zones.find((z) => z.id === zoneId);
   if (!zone) return fail('Zone introuvable');
   if (zone.buildSecondsRemaining > 0) return fail('Zone en construction');
   if (zone.assignedEmployeeId !== null) return fail('Zone déjà occupée');
 
-  const cfg = b.profiles[profile];
-  if (s.resources.cash < cfg.cashCost) return fail('CASH insuffisant');
-  if (s.resources.brand < cfg.brandCost) return fail('BRAND insuffisante');
+  const blocker = recruitBlocker(s, profile, b);
+  if (blocker) return fail(blocker);
+  recruitAt(s, zone, profile, b);
+  return ok();
+}
 
-  s.resources.cash -= cfg.cashCost;
-  s.resources.brand -= cfg.brandCost;
-
-  const emp = hire(s, profile, b);
-  emp.assignedZoneId = zone.id;
-  zone.assignedEmployeeId = emp.id;
-
+/** Une prime pour une seule recrue, négociée par les RH : elle retrouve tout son enthousiasme. */
+function raise(s: GameState, employeeId: number, b: Balance): CommandResult {
+  const emp = s.employees.find((e) => e.id === employeeId);
+  if (!emp) return fail('Employé introuvable');
+  const blocker = raiseBlocker(s, emp, b);
+  if (blocker) return fail(blocker);
+  s.resources.cash -= raiseCost(emp, b) ?? 0;
+  emp.happiness = b.happiness.max;
   return ok();
 }
 

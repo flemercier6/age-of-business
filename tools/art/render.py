@@ -25,7 +25,7 @@ import props as P  # noqa: E402
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 PI = math.pi
 
-ZONES = ('engineering', 'marketing', 'sales')
+ZONES = ('engineering', 'marketing', 'sales', 'hr')
 # Amenagements : (resolution, pixels par largeur de case) selon la place qu'ils prennent.
 AMENITIES = {k: (640, 640) for k in ('coffee', 'arcade', 'pingPong', 'lounge', 'kitchen', 'phoneBox', 'servers')}
 AMENITIES |= {'meetingRoom': (896, 600), 'amphi': (1024, 460)}
@@ -46,7 +46,7 @@ CHARACTER = (256, 560)                # rendu a l'echelle 1, reduit de DESK_K a 
 # Quarts de tour : 0 = face au bas-gauche de l'ecran, 1 = bas-droite, 2 = haut-droite,
 # 3 = haut-gauche. Le personnage triche un peu vers la camera pour rester expressif.
 ROTATIONS = range(4)
-CHAIR = {'engineering': 'navy', 'marketing': 'coral', 'sales': 'sales_d'}
+CHAIR = {'engineering': 'navy', 'marketing': 'coral', 'sales': 'sales_d', 'hr': 'plum'}
 CHAR_YAW = (33, 57, 160, 290)
 
 
@@ -54,12 +54,12 @@ def read_plans():
     """Decoupage en poles de chaque bureau, lu dans balance.ts (seule source)."""
     with open(os.path.join(ROOT, 'src', 'config', 'balance.ts')) as f:
         found = re.findall(r"(garage|office): \{\s*plan: \[(.*?)\]", f.read())
-    return {level: re.findall(r"'([EMS.]+)'", rows) for level, rows in found}
+    return {level: re.findall(r"'([EMSR.]+)'", rows) for level, rows in found}
 
 
 PLANS = read_plans()
 SIZE = {level: (len(plan), len(plan[0])) for level, plan in PLANS.items()}      # (rangees, colonnes)
-POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales'}
+POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales', 'R': 'hr'}
 
 # Cote d'une case, au mobilier constant : au garage on est a l'etroit, les zones serrent
 # les postes. Exporte dans le manifeste, le jeu espace les postes en consequence.
@@ -230,6 +230,8 @@ def carpets(level):
     cell = CELL[level]
     for letter, kind in POLES.items():
         cells = [(r, c) for r, line in enumerate(PLANS[level]) for c, x in enumerate(line) if x == letter]
+        if not cells:                                 # pas de RH au garage
+            continue
         rows, cols = [r for r, _ in cells], [c for _, c in cells]
         r0, r1, c0, c1 = min(rows), max(rows), min(cols), max(cols)
         assert len(cells) == (r1 - r0 + 1) * (c1 - c0 + 1), f'le pole {kind} doit former un rectangle'

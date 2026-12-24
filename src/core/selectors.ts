@@ -205,6 +205,42 @@ export function moodOf(e: Employee, s: GameState, b: Balance): number {
   return Math.min(b.happiness.max, e.happiness + amenityMood(s, floor, b));
 }
 
+/** Force de travail des RH : 1 par Manager à son poste, le double pour un Head of. */
+export function hrOutput(s: GameState, b: Balance): number {
+  return s.zones.reduce((sum, z) => {
+    const worker = z.type === 'hr' && s.employees.find((e) => e.id === z.assignedEmployeeId);
+    return worker ? sum + worker.productionMultiplier * poleOutput(s, 'hr', z.pos.floor, b) : sum;
+  }, 0);
+}
+
+/** Part de l'équipe suivie par les RH, de 0 à 1. */
+export function hrCoverage(s: GameState, b: Balance): number {
+  const output = hrOutput(s, b);
+  return output === 0 ? 0 : Math.min(1, (output * b.zones.hr.recruitsPerDesk) / Math.max(1, recruits(s).length));
+}
+
+/** Prix d'une augmentation, ou null pour un cofondateur. */
+export function raiseCost(e: Employee, b: Balance): number | null {
+  return e.profile === 'cofounder' ? null : b.profiles[e.profile].cashCost * b.happiness.raise.hiringCostShare;
+}
+
+/** Ce qui empêche d'augmenter un employé, ou null si c'est possible. */
+export function raiseBlocker(s: GameState, e: Employee, b: Balance): string | null {
+  const cost = raiseCost(e, b);
+  if (cost === null) return 'Un cofondateur ne demande rien';
+  if (staffed(s, 'hr') === 0) return 'Il faut une équipe RH';
+  if (moodLevel(e.happiness) >= b.happiness.max) return 'Déjà ravi';
+  return s.resources.cash < cost ? 'CASH insuffisant' : null;
+}
+
+/** Ce qui empêche d'embaucher ce profil, ou null si c'est possible. */
+export function recruitBlocker(s: GameState, profile: EmployeeProfile, b: Balance): string | null {
+  const { cashCost, brandCost } = b.profiles[profile];
+  if (population(s) >= s.office.space) return 'Plus de place dans les locaux';
+  if (s.resources.cash < cashCost) return 'CASH insuffisant';
+  return s.resources.brand < brandCost ? 'BRAND insuffisante' : null;
+}
+
 /** Humeur en smileys entiers, de 1 (furieux) à 5 (ravi). */
 export function moodLevel(mood: number): number {
   return Math.round(mood);
@@ -301,6 +337,7 @@ export function measureShield(s: GameState, type: AttackType, b: Balance): numbe
 /** Ce qui empêche d'acheter la mesure contre un coup bas, ou null si c'est possible. */
 export function measureBlocker(s: GameState, type: AttackType, b: Balance): string | null {
   if (s.measures.includes(type)) return 'Déjà en place';
+  if (type === 'poach' && staffed(s, 'hr') === 0) return 'Il faut une équipe RH';
   const { cash, tech } = b.rivalry.measures[type];
   if (s.resources.cash < cash) return 'CASH insuffisant';
   return s.resources.tech < tech ? 'TECH insuffisante' : null;

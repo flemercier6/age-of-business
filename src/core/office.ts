@@ -17,7 +17,7 @@ export interface Office {
   space: number;
 }
 
-const POLE_OF_LETTER: Record<string, ZoneType> = { E: 'engineering', M: 'marketing', S: 'sales' };
+const POLE_OF_LETTER: Record<string, ZoneType> = { E: 'engineering', M: 'marketing', S: 'sales', R: 'hr' };
 
 export function createOffice(level: OfficeLevel, balance: Balance): Office {
   const poles = balance.offices[level].plan.map((line) => [...line].map((letter) => POLE_OF_LETTER[letter] ?? null));

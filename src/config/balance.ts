@@ -106,6 +106,9 @@ export const BALANCE = {
     leaveSpeed: [4, 2, 1, 0.5, 0.25],
     /** Team building : remonte le bonheur de toute l'équipe d'un coup. */
     teamBuilding: { costPerEmployee: 100, gain: 2 },
+    /** Augmentation négociée par les RH : une prime, en part du prix d'embauche, et le bonheur
+     *  d'une recrue remonte au maximum. */
+    raise: { hiringCostShare: 0.5 },
   },
 
   /**
@@ -157,6 +160,19 @@ export const BALANCE = {
       /** Bonus d'acquisition par point de BRAND, pour TOUS les Sales à la fois. */
       brandMultiplierPerBrand: 0.025,
     },
+    /** RH : elles gardent l'équipe. Leur pôle n'existe que dans l'immeuble. */
+    hr: {
+      buildCost: 350,
+      buildTimeSec: 35,
+      /** Recrues suivies par un poste ; au-delà, l'effet sur le moral se dilue. */
+      recruitsPerDesk: 15,
+      /** Ralentissement de l'usure du moral quand toute l'équipe est suivie. */
+      moodLossCut: 0.5,
+      /** Temps pour remplacer un départ, au prix d'embauche normal. */
+      hiringSec: 20,
+      /** CASH auquel elles ne touchent pas pour embaucher. */
+      cashReserve: 500,
+    },
   },
 
   /** Options de lancement du MVP (choix exclusif, irréversible). */
@@ -201,7 +217,7 @@ export const BALANCE = {
    *
    * `plan` : une chaîne par rangée, une lettre par case. Chaque case appartient
    * à un pôle et ne reçoit que des postes de ce pôle.
-   *   E = Engineering, M = Marketing, S = Sales, . = allée (rien à construire)
+   *   E = Engineering, M = Marketing, S = Sales, R = RH, . = allée (rien à construire)
    * Les tapis sont des images pré-rendues : après une modification, relancer
    * `tools/art/render.py room carpet` (il lit ce plan).
    */
@@ -215,7 +231,7 @@ export const BALANCE = {
      * `chargesPerSec` se paie en continu, même quand l'étage est vide.
      */
     office: {
-      plan: ['SSSSS', 'SSSSS', '.....', 'EE.MM', 'EE.MM'],
+      plan: ['SSSSS', 'SSSSS', '.....', 'EE.MM', 'EE.RR'],
       /** Clients actifs à avoir pour quitter le garage. */
       clientsToMoveIn: 3,
       floors: [
@@ -314,7 +330,7 @@ export const BALANCE = {
      * - `followsPlayer`       : ne s'agrandit que si le joueur est déjà plus grand que lui ;
      * - `recruits`            : profil embauché d'ordinaire ;
      * - `headOfs`             : prend des Head of pour ses Sales dès que sa BRAND suffit ;
-     * - `engineering`, `marketing` : postes visés en tout au garage, puis avec 1, 2... étages ;
+     * - `engineering`, `marketing`, `hr` : postes visés en tout au garage, puis avec 1, 2... étages ;
      *                           les autres places vont aux Sales ;
      * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
      * - `teamBuildingBelow`   : humeur moyenne sous laquelle il offre un team building
@@ -334,11 +350,12 @@ export const BALANCE = {
         headOfs: false,
         engineering: [1, 1, 2],
         marketing: [0, 0, 1, 2],
+        hr: [0],
         upgrades: 2,
         teamBuildingBelow: 1.5,
         amenities: [],
         attacks: ['brandBid'],
-        attackEverySec: [420, 540],
+        attackEverySec: [540, 720],
         aimsAtWeakness: false,
       },
       easy: {
@@ -349,11 +366,12 @@ export const BALANCE = {
         headOfs: false,
         engineering: [1, 1, 2],
         marketing: [0, 1, 1, 2],
+        hr: [0],
         upgrades: 2,
         teamBuildingBelow: 2,
         amenities: [],
         attacks: ['brandBid', 'poach'],
-        attackEverySec: [300, 420],
+        attackEverySec: [420, 560],
         aimsAtWeakness: false,
       },
       normal: {
@@ -364,6 +382,7 @@ export const BALANCE = {
         headOfs: false,
         engineering: [1, 1, 3],
         marketing: [0, 1, 2],
+        hr: [0, 0, 1],
         upgrades: 3,
         teamBuildingBelow: 2.5,
         amenities: [],
@@ -379,11 +398,12 @@ export const BALANCE = {
         headOfs: false,
         engineering: [1, 2, 3],
         marketing: [0, 1, 3, 4, 5],
+        hr: [0, 0, 1, 2],
         upgrades: 3,
         teamBuildingBelow: 3,
         amenities: ['phoneBox'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
-        attackEverySec: [150, 240],
+        attackEverySec: [180, 280],
         aimsAtWeakness: false,
       },
       veryHard: {
@@ -394,11 +414,12 @@ export const BALANCE = {
         headOfs: true,
         engineering: [1, 2, 4],
         marketing: [0, 1, 3, 5, 6],
+        hr: [0, 0, 1, 2, 3],
         upgrades: 3,
         teamBuildingBelow: 3,
         amenities: ['phoneBox'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
-        attackEverySec: [100, 160],
+        attackEverySec: [140, 220],
         aimsAtWeakness: true,
       },
     },

@@ -38,7 +38,7 @@ def screen(kind, w, h, at):
         box((bw * w, .001, bh * h), loc, f'glow:{color}:{k}', rot=rot, bevel=0)
 
     loc, rot = at(0, 0, 0)
-    base = {'engineering': '#1d2433', 'marketing': '#f4efe6', 'sales': '#eef4ee'}.get(kind, '#dfe9f7')
+    base = {'engineering': '#1d2433', 'marketing': '#f4efe6', 'sales': '#eef4ee', 'hr': '#f7f0f8'}.get(kind, '#dfe9f7')
     box((w, .0015, h), loc, f'glow:{base}:{.6 if kind == "engineering" else 1}', rot=rot, bevel=0)
     # u est inverse : on regarde la dalle depuis +Y
     if kind == 'engineering':                         # du code
@@ -52,6 +52,12 @@ def screen(kind, w, h, at):
     elif kind == 'sales':                             # les ventes qui montent
         for i, hh in enumerate((.22, .34, .48, .72)):
             bar(.33 - i * .21, -.38 + hh / 2, .13, hh, '#e8805f' if i == 3 else '#5da56b')
+    elif kind == 'hr':                                # des fiches de candidats
+        for i, c in enumerate(('#f0c14b', '#7fb4dd', '#e8805f')):
+            v = .29 - i * .29
+            bar(.32, v, .14, .2, c)
+            bar(-.02, v + .05, .42, .06, '#8a6a96')
+            bar(.04, v - .06, .3, .045, '#cdb9d4')
 
 
 def laptop(kind='', color='steel'):
@@ -143,6 +149,17 @@ def desk(kind):
             box((.012, .012, .035), (-.012, 0, -.02), 'coral', bevel=.003)
         for i, c in enumerate(('coral', 'yellow', 'mint', 'sky_b')):
             box((.036, .036, .002), (-.175 + i * .021, -.085 + i * .008, z + .002 + i * .001), c, rot=(0, 0, .3 * i), bevel=0)
+    elif kind == 'hr':
+        with group((.0, -.015, z), .1):
+            laptop(kind, 'white')
+        for i, c in enumerate(('plum', 'yellow', 'white', 'mint', 'plum')):      # pile de dossiers
+            box((.085, .062, .009), (.2 + .004 * (-1) ** i, -.03, z + .005 + i * .0095), c, rot=(0, 0, .16 * (-1) ** i), bevel=.002)
+        with group((.262, .062, z)):                  # bocal de bonbons
+            cyl(.022, .034, (0, 0, .017), 'sky_b', bevel=.004)
+            for i, c in enumerate(('coral', 'yellow', 'mint', 'pink', 'orange')):
+                ball(.0085, (.011 * math.cos(i * 1.3), .011 * math.sin(i * 1.3), .037 + .003 * (i % 2)), c)
+        with group((-.17, -.075, z)):
+            mug('plum')
     else:
         with group((-.02, -.015, z), .1):
             laptop(kind, 'steel')
@@ -182,6 +199,16 @@ def corner_prop(kind):
                 z = .165 + j * .047
                 box((.036, .003, .036), (-.068 + i * .045, -.0345 + (z - .235) * .1, z), cols[(i * 2 + j * 3) % 6],
                     rot=(-.1, 0, 0), bevel=0)
+    elif kind == 'hr':                                # meuble a dossiers, coeur et plante
+        box((.17, .13, .25), (0, 0, .125), 'white', bevel=.008)
+        for i, c in enumerate(('plum', 'pink', 'plum')):
+            z = .05 + i * .075
+            box((.145, .006, .062), (0, -.067, z), c, bevel=.003)
+            box((.04, .008, .01), (0, -.073, z + .012), 'gold', bevel=.002)
+        for i, c in enumerate(('yellow', 'mint', 'coral', 'sky_b')):
+            box((.016, .085, .07), (-.062 + i * .021, .01, .285), c, rot=(0, .04 * i, 0), bevel=.002)
+        with group((.05, .0, .25), 0, .42):
+            plant(.36, 'plum', 12, 77, .07)
     else:                                             # paperboard avec courbe des ventes
         rod((-.07, -.03, 0), (-.05, .0, .37), .006, 'graphite')
         rod((.07, -.03, 0), (.05, .0, .37), .006, 'graphite')
@@ -200,6 +227,7 @@ VINYL = {                                             # bas -> haut de la goutte
     'engineering': ('#1f52b0', '#5fbdf2'),
     'marketing': ('#e0452f', '#ffab4a'),
     'sales': ('#1c7a48', '#9add72'),
+    'hr': ('#8a2f86', '#f5a3cf'),
 }
 DROP_R, DROP_C = .122, .125                           # rayon et hauteur du ventre
 DROP_TOP = .385
@@ -253,7 +281,7 @@ def person(profile, job, seated):
             ball(.03, (s * .056, -.15, .022), f'vinyl:{lo}:{lo}', scale=(.95, .85, 1.15))
         else:
             ball(.031, (s * .05, -.052, .03), f'vinyl:{lo}:{lo}', scale=(1, 1.3, .7))
-        if not (job == 'marketing' and s == 1):
+        if not (job in ('marketing', 'hr') and s == 1):
             ball(.028, (s * .116, -.058, .108), f'vinyl:{lo}:{lo}', scale=(.85, 1.15, 1))
 
     # Visage : de gros yeux brillants, des joues, un petit sourire
@@ -274,7 +302,7 @@ def person(profile, job, seated):
     for p, q in zip(pts, pts[1:]):
         rod(p, q, .003, 'mouth')
 
-    {'engineering': _dev, 'marketing': _marketer, 'sales': _seller}.get(job, lambda: None)()
+    {'engineering': _dev, 'marketing': _marketer, 'sales': _seller, 'hr': _people}.get(job, lambda: None)()
     {'cofounder': _bulb, 'stagiaire': _cap, 'manager': _pennant, 'headOf': _crown}[profile]()
 
 
@@ -322,6 +350,35 @@ def _seller():
     cyl(.031, .022, (.112, .018, z - .006), 'white', rot=(0, PI / 2, 0), bevel=.008)
     rod((-.122, .004, z - .014), (-.092, -.096, .15), .005, 'graphite')
     ball(.0125, (-.086, -.102, .149), 'graphite')
+
+
+def _people():
+    """Badge autour du cou, et bloc-notes a sourire tenu bien en vue."""
+    r = drop_radius(.14)
+    torus(r + .001, .0062, (0, 0, .14), 'white', rot=(.2, 0, 0))
+    y = on_drop(0, .075)[1]
+    for s in (-1, 1):                                 # les deux brins du cordon
+        x0, y0, _ = on_drop(s * .05, .118)
+        rod((x0, y0 - .002, .118), (s * .004 - .012, y - .008, .082), .0055, 'white')
+    box((.048, .007, .058), (-.012, y - .012, .055), 'white', rot=(.18, 0, 0), bevel=.004)
+    box((.02, .003, .024), (-.022, y - .0165, .06), 'plum', rot=(.18, 0, 0), bevel=.001)
+    box((.016, .003, .005), (.001, y - .0165, .066), 'mist_d', rot=(.18, 0, 0), bevel=0)
+    box((.016, .003, .005), (.001, y - .0165, .055), 'mist_d', rot=(.18, 0, 0), bevel=0)
+    skin = VINYL['hr'][0]
+    with group((.136, -.076, .128), .42, 1.1):        # bloc-notes
+        t = (-.16, 0, 0)
+        box((.094, .009, .122), (0, 0, .03), 'wood_l', rot=t, bevel=.004)
+        box((.08, .003, .104), (0, -.0062, .026), 'white', rot=t, bevel=.001)
+        box((.038, .012, .014), (0, -.003, .09), 'steel', rot=t, bevel=.003)
+        cyl(.022, .003, (0, -.0095, .046), 'yellow', rot=(PI / 2 - .16, 0, 0), bevel=0)
+        for s in (-1, 1):
+            ball(.0036, (s * .0075, -.0125, .051), 'gloss')
+        for i in range(5):
+            a = -1 + .5 * i
+            ball(.0024, (.0105 * math.sin(a), -.0125, .043 - .0055 * math.cos(a)), 'gloss')
+        for i in range(2):
+            box((.052 - .014 * i, .002, .006), (-.007 * i, -.0068, .008 - i * .014), 'mist_d', rot=t, bevel=0)
+        ball(.028, (-.03, .006, -.03), f'vinyl:{skin}:{skin}', scale=(1, 1, .9))
 
 
 CAP_Z = .262                                          # bas de la casquette, au ras des yeux
@@ -448,7 +505,7 @@ def rug(w, d, c='rug', border='rug_d'):
 def pole_carpet(kind, w, d, k=1.0):
     """Tapis d'un pole, centre a l'origine, avec son nom sur le bord avant (`k` = taille du nom)."""
     m, name = {'engineering': ('pole_e', 'ENGINEERING'), 'marketing': ('pole_m', 'MARKETING'),
-               'sales': ('pole_s', 'SALES')}[kind]
+               'sales': ('pole_s', 'SALES'), 'hr': ('pole_r', 'RH')}[kind]
     band = .17 * k
     sheet = lambda y0, y1, c: mesh([(-w / 2, y0, .004), (w / 2, y0, .004), (w / 2, y1, .004), (-w / 2, y1, .004)],
                                    [(0, 1, 2, 3)], c)

@@ -49,7 +49,8 @@ export function protectionAdvice(type: AttackType, s: GameState, b: Balance): st
   switch (type) {
     case 'poach': {
       const tempted = poachTargets(s, b).length;
-      return `Gardez le moral haut${tempted > 0 ? ` : ${plural(tempted, 'recrue')} écoute${tempted > 1 ? 'raient' : 'rait'} son offre` : ''}`;
+      const advice = staffed(s, 'hr') === 0 ? 'Montez une équipe RH' : 'Gardez le moral haut';
+      return `${advice}${tempted > 0 ? ` : ${plural(tempted, 'recrue')} écoute${tempted > 1 ? 'raient' : 'rait'} son offre` : ''}`;
     }
     case 'brandBid':
       return `Montez la BRAND : ${Math.floor(s.resources.brand)} sur ${b.brand.max}`;

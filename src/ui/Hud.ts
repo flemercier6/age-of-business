@@ -17,6 +17,7 @@ import {
   expandBlocker,
   fitsPole,
   floorsOwned,
+  hrCoverage,
   isBrandDecaying,
   isOccupied,
   marketingSalesBonus,
@@ -27,12 +28,15 @@ import {
   nextFloor,
   poleOutput,
   population,
+  raiseBlocker,
+  raiseCost,
   recruits,
   revenuePerSec,
   runningCostPerSec,
   secondsToNextPayment,
   secondsToNextPayroll,
   shieldOf,
+  staffed,
   teamBuildingCost,
   usedSpace,
 } from '../core/selectors';
@@ -49,6 +53,13 @@ import { smileyHtml } from './smiley';
 /** Durée d'affichage du bilan d'un imprévu, et d'un coup bas que rien n'annonçait (secondes de jeu). */
 const OUTCOME_SEC = 10;
 const ATTACK_SEC = 15;
+
+const POLE: Record<ZoneType, { label: string; css: string }> = {
+  engineering: { label: 'Engineering', css: 'zone-eng' },
+  marketing: { label: 'Marketing', css: 'zone-mkt' },
+  sales: { label: 'Sales', css: 'zone-sales' },
+  hr: { label: 'RH', css: 'zone-hr' },
+};
 
 /**
  * HUD en overlay HTML/DOM (au-dessus du canvas Phaser).
@@ -77,6 +88,8 @@ export class Hud {
   private zoneMenuZoneId: number | null = null;
   /** Poste de l'employé sélectionné, cible du bouton « Pivoter ». */
   private selectedZoneId: number | null = null;
+  /** Recrue sélectionnée que les RH peuvent augmenter : le bouton du team building sert alors à ça. */
+  private raiseId: number | null = null;
   /** Menu de départ ou écran de fin affiché : le plateau ne répond plus. */
   private locked = false;
 
@@ -143,7 +156,6 @@ export class Hud {
     this.btnMvp = document.getElementById('btn-mvp') as HTMLButtonElement;
     this.btnExpand = document.getElementById('btn-expand') as HTMLButtonElement;
     this.btnTeam = document.getElementById('btn-team') as HTMLButtonElement;
-    this.btnTeam.title = 'Remonte l’humeur de toutes vos recrues : elles restent plus longtemps.';
 
     this.btnProtect = document.getElementById('btn-protect') as HTMLButtonElement;
     this.btnProtect.title = 'Où le concurrent peut vous atteindre, et comment vous protéger.';
@@ -152,7 +164,9 @@ export class Hud {
     this.btnProtect.addEventListener('click', () => this.openProtections());
     this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
     this.btnExpand.addEventListener('click', () => this.dispatch({ kind: 'expand' }));
-    this.btnTeam.addEventListener('click', () => this.dispatch({ kind: 'teamBuilding' }));
+    this.btnTeam.addEventListener('click', () =>
+      this.dispatch(this.raiseId === null ? { kind: 'teamBuilding' } : { kind: 'raise', employeeId: this.raiseId }),
+    );
     this.btnRotate.addEventListener('click', () => {
       if (this.selectedZoneId !== null) this.dispatch({ kind: 'rotate', id: this.selectedZoneId });
     });
@@ -170,8 +184,9 @@ export class Hud {
   /** Prévient le joueur : un poste vient de se vider. */
   private announce({ profile, zoneType, floor }: Departure, tower: boolean): void {
     const where = tower && floor !== null ? ` à l’étage ${floor + 1}` : '';
-    const from = zoneType ? `le pôle ${this.zoneTypeLabel(zoneType)}${where}` : 'le banc';
-    this.flash(`Un ${this.profileLabel(profile)} a quitté ${from}`, 5000);
+    const from = zoneType ? `le pôle ${POLE[zoneType].label}${where}` : 'le banc';
+    const replaceable = zoneType && this.lastState && staffed(this.lastState, 'hr') > 0;
+    this.flash(`Un ${this.profileLabel(profile)} a quitté ${from}${replaceable ? ' : les RH cherchent un remplaçant' : ''}`, 5000);
   }
 
   /**
@@ -237,15 +252,16 @@ export class Hud {
       engineering: 'Produit de la TECH, pour lancer puis améliorer le MVP.',
       marketing: `Accélère tous vos Sales (+${Math.round(marketingSalesBonus(b) * 100)} %), coûte ${b.zones.marketing.cashCostPerSec}&nbsp;$/s.`,
       sales: 'Acquiert des CLIENTS, une fois le MVP lancé.',
+      hr: `Un poste suit ${b.zones.hr.recruitsPerDesk} recrues : leur moral s’use ${1 / (1 - b.zones.hr.moodLossCut)} fois moins vite. Les RH remplacent aussi les départs, négocient les augmentations et préparent les BSPCE.<br>Équipe suivie : ${percent(hrCoverage(s, b))}`,
     };
     const free = poleCells(s.office, pole).filter((c) => c.floor === pos.floor && !isOccupied(s, c)).length;
     const boost = Math.round((poleOutput(s, pole, pos.floor, b) - 1) * 100);
     this.overlayEl.innerHTML = `
       <div class="modal">
-        <h2>Pôle ${this.zoneTypeLabel(pole)}</h2>
+        <h2>Pôle ${POLE[pole].label}</h2>
         <p>${role[pole]}<br>Espace libre : ${plural(free, 'case')} dans ce pôle, ${s.office.space - usedSpace(s)} en tout${boost > 0 ? ` · Efficacité +${boost} %` : ''}</p>
         <div class="options">
-          <button id="build-ok" class="${this.zoneClass(pole)}">Installer un poste<span class="cost">${b.zones[pole].buildCost} $</span></button>
+          <button id="build-ok" class="${POLE[pole].css}">Installer un poste<span class="cost">${b.zones[pole].buildCost} $</span></button>
           ${this.amenityButtonsHtml(s, pos, pole)}
           <button id="build-cancel">Annuler</button>
         </div>
@@ -274,7 +290,7 @@ export class Hud {
       const cells = size[0] * size[1];
       const blocker = amenityBlocker(s, type, pos, b);
       const affordable = s.resources.cash >= cost;
-      const note = blocker && affordable ? blocker : amenityEffect(type, this.zoneTypeLabel(pole), b);
+      const note = blocker && affordable ? blocker : amenityEffect(type, POLE[pole].label, b);
       return `<button data-amenity="${type}" ${blocker ? 'disabled' : ''}>
         <strong>${AMENITY_LABEL[type]}</strong><small>${note}</small>
         <small>${cost} $ · ${plural(cells, 'case')}</small>
@@ -293,7 +309,7 @@ export class Hud {
     const s = this.lastState;
     if (this.locked || !s) return;
     const pole = amenityPole(s, amenity);
-    const effect = amenityEffect(amenity.type, pole ? this.zoneTypeLabel(pole) : '', this.balance);
+    const effect = amenityEffect(amenity.type, pole ? POLE[pole].label : '', this.balance);
     const left = Math.ceil(amenity.buildSecondsRemaining);
     this.overlayEl.innerHTML = `
       <div class="modal">
@@ -315,17 +331,13 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
-  private zoneClass(zone: ZoneType): string {
-    return zone === 'engineering' ? 'zone-eng' : zone === 'marketing' ? 'zone-mkt' : 'zone-sales';
-  }
-
   /** Ouvre le menu de recrutement / gestion d'une zone cliquée. */
   openZoneMenu(zone: Zone, occupant: Employee | undefined): void {
     if (this.locked) return;
     this.zoneMenuZoneId = zone.id;
     const s = this.lastState;
     const b = this.balance;
-    const zoneLabel = this.zoneTypeLabel(zone.type);
+    const zoneLabel = POLE[zone.type].label;
 
     if (occupant) {
       this.renderOccupiedZoneMenu(zone, occupant, zoneLabel);
@@ -626,8 +638,17 @@ export class Hud {
     const team = recruits(s);
     const party = teamBuildingCost(s, b);
     const delighted = team.every((e) => moodLevel(moodOf(e, s, b)) >= b.happiness.max);
-    this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${money(party)}</span>` : ''}`;
-    this.btnTeam.disabled = blocked || delighted || s.resources.cash < party;
+    const chosen = staffed(s, 'hr') > 0 ? team.find((e) => e.id === selectedEmployeeId) : undefined;
+    this.raiseId = chosen?.id ?? null;
+    if (chosen) {
+      this.btnTeam.innerHTML = `Augmenter <span class="cost">${money(raiseCost(chosen, b) ?? 0)}</span>`;
+      this.btnTeam.title = `Une prime pour ce ${this.profileLabel(chosen.profile)} : son humeur remonte au maximum.`;
+      this.btnTeam.disabled = blocked || raiseBlocker(s, chosen, b) !== null;
+    } else {
+      this.btnTeam.innerHTML = `Team building${team.length > 0 ? ` <span class="cost">${money(party)}</span>` : ''}`;
+      this.btnTeam.title = 'Remonte l’humeur de toutes vos recrues : elles restent plus longtemps.';
+      this.btnTeam.disabled = blocked || delighted || s.resources.cash < party;
+    }
 
     const shields = this.rivalAttacks.map((type) => shieldOf(s, type, b));
     const protection = shields.reduce((sum, shield) => sum + shield, 0) / shields.length;
@@ -783,10 +804,6 @@ export class Hud {
     `;
     document.getElementById('restart')?.addEventListener('click', () => location.reload());
     this.overlayEl.classList.add('active');
-  }
-
-  private zoneTypeLabel(type: ZoneType): string {
-    return type === 'engineering' ? 'Engineering' : type === 'marketing' ? 'Marketing' : 'Sales';
   }
 
   private profileLabel(profile: EmployeeProfile | 'cofounder'): string {

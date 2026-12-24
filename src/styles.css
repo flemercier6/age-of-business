@@ -11,6 +11,7 @@
   --eng: #89b4fa;
   --mkt: #e58f80;
   --sales: #a6e3a1;
+  --hr: #e3a1d6;
 }
 
 * { box-sizing: border-box; }
@@ -217,6 +218,7 @@ button.picked { border-color: var(--accent); }
 .zone-eng   { border-left: 4px solid var(--eng); }
 .zone-mkt   { border-left: 4px solid var(--mkt); }
 .zone-sales { border-left: 4px solid var(--sales); }
+.zone-hr    { border-left: 4px solid var(--hr); }
 
 .profile-stagiaire { border-left: 4px solid var(--muted); }
 .profile-manager   { border-left: 4px solid var(--accent); }

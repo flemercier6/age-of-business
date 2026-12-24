@@ -9,13 +9,17 @@ import {
   divertedShare,
   effectiveRevenuePerPayment,
   expectedStaySec,
+  hrCoverage,
+  hrOutput,
   legalFeesPerSec,
   moodOf,
   poleOutput,
+  recruitBlocker,
   recruits,
   salesDrag,
 } from './selectors';
 import type { EmployeeProfile } from './types';
+import type { Zone } from './zone';
 
 /**
  * Avance la simulation d'un pas de dt SECONDES.
@@ -105,6 +109,7 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   r.cash -= (chargesPerSec(s, b) + amenityCashCostPerSec(s, b) + legalFeesPerSec(s, b)) * dt;
   for (const a of s.amenities) a.buildSecondsRemaining = Math.max(0, a.buildSecondsRemaining - dt);
   updateTeam(s, dt, b);
+  fillVacancies(s, dt, b);
   for (const key of Object.keys(s.effects) as LastingEffect[]) s.effects[key] = Math.max(0, s.effects[key] - dt);
 
   // 7) Timer de survie.
@@ -118,14 +123,43 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   }
 }
 
-/** Use l'humeur des recrues, puis tire au sort celles qui quittent l'entreprise. */
+/** Use l'humeur des recrues, moins vite si les RH les suivent, puis tire au sort celles qui quittent l'entreprise. */
 function updateTeam(s: GameState, dt: number, b: Balance): void {
   const h = b.happiness;
+  const care = 1 - b.zones.hr.moodLossCut * hrCoverage(s, b);
   for (const e of recruits(s)) {
     const loss = e.assignedZoneId === null ? h.lossPerSecOnBench : h.lossPerSecWorking;
-    e.happiness = Math.max(1, e.happiness - loss * dt);
+    e.happiness = Math.max(1, e.happiness - loss * care * dt);
     if (Math.random() < dt / expectedStaySec(e.profile, moodOf(e, s, b), b)) leave(s, e);
   }
+}
+
+/** Les RH remplacent les départs un par un, par le même profil et au prix normal. */
+function fillVacancies(s: GameState, dt: number, b: Balance): void {
+  const { hiringSec, cashReserve } = b.zones.hr;
+  const output = hrOutput(s, b);
+  const canHire = (profile: EmployeeProfile) =>
+    s.resources.cash >= b.profiles[profile].cashCost + cashReserve && !recruitBlocker(s, profile, b);
+  const zone = output > 0 ? s.zones.find((z) => z.vacancy !== null && canHire(z.vacancy)) : undefined;
+  s.hiringSec = zone ? s.hiringSec + dt * output : 0;
+  if (!zone?.vacancy || s.hiringSec < hiringSec) return;
+  s.hiringSec = 0;
+  recruitAt(s, zone, zone.vacancy, b);
+}
+
+/** Paie l'embauche d'une recrue et l'installe à un poste vide. */
+export function recruitAt(s: GameState, zone: Zone, profile: EmployeeProfile, b: Balance): void {
+  const { cashCost, brandCost } = b.profiles[profile];
+  s.resources.cash -= cashCost;
+  s.resources.brand -= brandCost;
+  sit(hire(s, profile, b), zone);
+}
+
+/** Installe un employé à un poste : il n'y a plus personne à y remplacer. */
+export function sit(e: Employee, zone: Zone): void {
+  e.assignedZoneId = zone.id;
+  zone.assignedEmployeeId = e.id;
+  zone.vacancy = null;
 }
 
 /** Une recrue rejoint l'entreprise, sans poste pour l'instant. */
@@ -136,10 +170,13 @@ export function hire(s: GameState, profile: EmployeeProfile, b: Balance): Employ
   return e;
 }
 
-/** Un employé quitte l'entreprise : son poste se libère. */
+/** Un employé quitte l'entreprise : son poste se libère, aux RH de lui trouver un remplaçant. */
 export function leave(s: GameState, e: Employee): void {
   const zone = s.zones.find((z) => z.assignedEmployeeId === e.id);
-  if (zone) zone.assignedEmployeeId = null;
+  if (zone) {
+    zone.assignedEmployeeId = null;
+    zone.vacancy = e.profile === 'cofounder' ? null : e.profile;
+  }
   s.employees.splice(s.employees.indexOf(e), 1);
   s.departures.push({ profile: e.profile, zoneType: zone?.type ?? null, floor: zone?.pos.floor ?? null });
 }

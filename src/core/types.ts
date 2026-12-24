@@ -15,8 +15,8 @@ export interface GridPos extends TilePos {
   floor: number;
 }
 
-/** Les 3 types de zones de département de la V1. */
-export type ZoneType = 'engineering' | 'marketing' | 'sales';
+/** Les départements, donc les pôles des locaux. Les RH n'ont le leur que dans l'immeuble. */
+export type ZoneType = 'engineering' | 'marketing' | 'sales' | 'hr';
 
 /**
  * Orientation d'un poste, en quarts de tour : 0 = face au bas-gauche de l'écran,
