@@ -81,9 +81,24 @@ export function investorsShare(s: GameState): number {
   return s.rounds.reduce((sum, round) => sum + round.share, 0);
 }
 
-/** CASH que l'entreprise reçoit d'un client à chaque versement, une fois les investisseurs servis. */
+/** Part du prix payé par chaque client que prend la banque, tant qu'un prêt court. */
+export function loanShare(s: GameState): number {
+  return s.loan?.share ?? 0;
+}
+
+/** CASH que l'entreprise garde sur un client à chaque versement, une fois investisseurs et banque servis. */
 export function effectiveRevenuePerPayment(s: GameState, b: Balance): number {
-  return clientPrice(s, b) * (1 - investorsShare(s));
+  return clientPrice(s, b) * (1 - investorsShare(s) - loanShare(s));
+}
+
+/** Ce que la banque prendra au prochain versement : sa part, sans dépasser ce qui reste dû. */
+export function loanInstalment(s: GameState, b: Balance): number {
+  return s.loan ? Math.min(s.loan.due, s.clients.length * clientPrice(s, b) * s.loan.share) : 0;
+}
+
+/** CASH que rapportera le prochain versement de tous les clients. */
+export function nextPayment(s: GameState, b: Balance): number {
+  return s.clients.length * clientPrice(s, b) * (1 - investorsShare(s)) - loanInstalment(s, b);
 }
 
 /** Baisse des versements pendant une guerre des prix (0 = aucune) : un bon produit la limite. */
@@ -98,7 +113,7 @@ export function priceCut(s: GameState, b: Balance): number {
  * et le calcul du net.
  */
 export function revenuePerSec(s: GameState, b: Balance): number {
-  return (s.clients.length * effectiveRevenuePerPayment(s, b)) / b.revenue.billingCycleSec;
+  return nextPayment(s, b) / b.revenue.billingCycleSec;
 }
 
 /** Secondes restantes avant le prochain versement des clients. */
@@ -267,20 +282,6 @@ export function strengthOf(s: GameState, type: 'hr' | 'finance', b: Balance): nu
 export function financeCut(s: GameState, on: 'shareCut' | 'chargesCut' | 'auditCut', b: Balance): number {
   const { perDesk, max } = b.zones.finance[on];
   return Math.min(max, perDesk * strengthOf(s, 'finance', b));
-}
-
-/** Levée de fonds ouverte à cet âge, aux conditions que la Finance obtient ; null s'il n'y en a pas. */
-export function fundingOffer(s: GameState, b: Balance): { cash: number; share: number } | null {
-  const { funding } = b.ages[s.age];
-  if (!funding || s.rounds.some((round) => round.age === s.age)) return null;
-  return { cash: funding.cash, share: Math.round(funding.share * (1 - financeCut(s, 'shareCut', b)) * 100) / 100 };
-}
-
-/** Ce qui empêche de lever des fonds, ou null si c'est possible. */
-export function fundingBlocker(s: GameState, b: Balance): string | null {
-  if (!b.ages[s.age].funding) return ageBlocker(s, AGES.find((age) => b.ages[age].funding)!) ?? 'Pas de levée à cet âge';
-  if (!fundingOffer(s, b)) return 'Déjà levée à cet âge';
-  return staffed(s, 'finance') === 0 ? 'Il faut une équipe Finance' : null;
 }
 
 /** Part de l'équipe suivie par les RH, de 0 à 1. */

@@ -1,6 +1,7 @@
 import type { Balance, RivalLevel } from '../config/balance';
 import { advanceBlocker, nextAge, reached } from './ages';
 import { applyCommand, type Command } from './commands';
+import { loanBlocker, loanTerms, roundBlocker } from './funding';
 import type { GameState } from './gamestate';
 import { outageSec } from './incident';
 import { floorCells } from './office';
@@ -8,9 +9,9 @@ import { attackPrice } from './rivalry';
 import {
   amenityBlocker,
   averageMood,
+  clientPrice,
   expandBlocker,
   floorsOwned,
-  fundingBlocker,
   headcountLimit,
   isOccupied,
   netCashPerSec,
@@ -40,6 +41,7 @@ export interface Playbook {
   hr: readonly number[];
   finance: readonly number[];
   rounds: number;
+  loans: boolean;
   promotes: boolean;
   upgrades: number;
   teamBuildingBelow: number;
@@ -81,7 +83,7 @@ export function playbook(level: RivalLevel, b: Balance): Playbook {
  * continue (étage, campagne) doit être finançable, et il coupe son Marketing si la
  * caisse fond quand même.
  */
-const RULES: Rule[] = [cutCosts, advance, raiseFunds, launchProduct, staffZone, cheerTeam, promoteLead, expand, equip, buildZone];
+const RULES: Rule[] = [cutCosts, raiseFunds, advance, borrow, launchProduct, staffZone, cheerTeam, promoteLead, expand, equip, buildZone];
 
 /** Joue une action pour le concurrent. Appelée toutes les `decisionIntervalSec`. */
 export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, lead: Engine, b: Balance): void {
@@ -162,7 +164,21 @@ function advance(x: Situation): Command | null {
 
 /** Lève les fonds de son âge, si son niveau s'y risque encore. */
 function raiseFunds({ s, b, play }: Situation): Command | null {
-  return s.rounds.length < play.rounds && !fundingBlocker(s, b) ? { kind: 'raiseFunds' } : null;
+  return s.rounds.length < play.rounds && !roundBlocker(s, b) ? { kind: 'raiseFunds' } : null;
+}
+
+/** Emprunte ce que la banque accorde quand il lui manque du CASH pour l'âge ou l'étage suivant, si
+ *  ses revenus supportent les remboursements. */
+function borrow(x: Situation): Command | null {
+  const { s, b, play } = x;
+  const goal = targetAge(x)?.cash ?? nextFloor(s, b)?.cash;
+  if (!play.loans || goal === undefined || canAfford(x, goal)) return null;
+  const { step, cashPerClient } = b.loans;
+  const { loanMax } = b.ages[s.age];
+  const cash = Math.min(loanMax, Math.floor((s.clients.length * cashPerClient) / step) * step);
+  if (cash < loanMax / 2 || loanBlocker(s, cash, b)) return null;
+  const instalment = (s.clients.length * clientPrice(s, b) * loanTerms(s, cash, b).share) / b.revenue.billingCycleSec;
+  return canSustain(x, instalment) ? { kind: 'borrow', cash } : null;
 }
 
 /** MVP SaaS dès que possible, puis les améliorations que son niveau connaît, enfin de nouvelles

@@ -2,6 +2,7 @@ import type { Balance } from '../config/balance';
 import { ageBlocker, advanceBlocker, nextAge } from './ages';
 import { createAmenity } from './amenity';
 import type { Employee } from './employee';
+import { loanBlocker, loanTerms, roundBlocker, roundOffer } from './funding';
 import type { GameState } from './gamestate';
 import { createOffice, inside } from './office';
 import {
@@ -9,8 +10,6 @@ import {
   expandBlocker,
   findSpot,
   fireBlocker,
-  fundingBlocker,
-  fundingOffer,
   isOccupied,
   measureBlocker,
   moodLevel,
@@ -58,6 +57,7 @@ export type Command =
   | { kind: 'expand' }
   | { kind: 'advanceAge' }
   | { kind: 'raiseFunds' }
+  | { kind: 'borrow'; cash: number }
   | { kind: 'protect'; against: AttackType };
 
 export interface CommandResult {
@@ -111,6 +111,8 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return advanceAge(s, b);
     case 'raiseFunds':
       return raiseFunds(s, b);
+    case 'borrow':
+      return borrow(s, cmd.cash, b);
     case 'protect':
       return protect(s, cmd.against, b);
   }
@@ -341,11 +343,20 @@ function advanceAge(s: GameState, b: Balance): CommandResult {
 
 /** Lève les fonds de cet âge : du CASH tout de suite, contre une part de ce que paie chaque client. */
 function raiseFunds(s: GameState, b: Balance): CommandResult {
-  const blocker = fundingBlocker(s, b);
-  const offer = fundingOffer(s, b);
+  const blocker = roundBlocker(s, b);
+  const offer = roundOffer(s, b);
   if (blocker || !offer) return fail(blocker ?? '');
   s.resources.cash += offer.cash;
   s.rounds.push({ age: s.age, ...offer });
+  return ok();
+}
+
+/** Emprunte à la banque : du CASH tout de suite, remboursé avec intérêt sur ce que paient les clients. */
+function borrow(s: GameState, cash: number, b: Balance): CommandResult {
+  const blocker = loanBlocker(s, cash, b);
+  if (blocker) return fail(blocker);
+  s.loan = loanTerms(s, cash, b);
+  s.resources.cash += cash;
   return ok();
 }
 

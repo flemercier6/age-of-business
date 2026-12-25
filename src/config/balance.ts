@@ -23,15 +23,34 @@ export const BALANCE = {
    * - `floors`  : étages de l'immeuble qu'on peut posséder en tout (0 = le garage seulement) ;
    * - `funding` : sa levée de fonds, une seule fois et seulement pendant cet âge. `cash` arrive
    *               d'un coup, et `share` de ce que paie chaque client part chez les investisseurs,
-   *               jusqu'à la fin. Il faut un pôle Finance, qui négocie cette part ;
+   *               jusqu'à la fin. Ils veulent voir `clients` clients et `tech` TECH, qui ne sont
+   *               pas dépensés. Dès que le pôle Finance existe, il en faut un pour négocier ;
+   * - `loanMax` : le plus gros prêt possible (voir `loans`), toujours moins que la levée du même âge ;
    * - tout ce qui porte son nom dans un champ `age` ci-dessous : pôles, profils, aménagements,
    *   paliers du produit, coups bas et leur parade.
    */
   ages: {
-    garage: { cash: 0, tech: 0, brand: 0, floors: 0, funding: null },
-    startup: { cash: 1500, tech: 30, brand: 8, floors: 2, funding: { cash: 10000, share: 0.15 } },
-    scaleup: { cash: 6000, tech: 120, brand: 20, floors: 3, funding: { cash: 40000, share: 0.15 } },
-    corpo: { cash: 25000, tech: 250, brand: 40, floors: 5, funding: { cash: 120000, share: 0.2 } },
+    garage: { cash: 0, tech: 0, brand: 0, floors: 0, funding: { cash: 5000, share: 0.1, clients: 6, tech: 20 }, loanMax: 0 },
+    startup: { cash: 1500, tech: 30, brand: 8, floors: 2, funding: { cash: 12000, share: 0.15, clients: 50, tech: 100 }, loanMax: 5000 },
+    scaleup: { cash: 6000, tech: 120, brand: 20, floors: 3, funding: { cash: 40000, share: 0.15, clients: 110, tech: 200 }, loanMax: 18000 },
+    corpo: { cash: 25000, tech: 250, brand: 40, floors: 5, funding: { cash: 120000, share: 0.2, clients: 180, tech: 250 }, loanMax: 50000 },
+  },
+
+  /**
+   * Prêts bancaires, un seul à la fois, négociés par la Finance. On choisit le montant, entre `min`
+   * et le `loanMax` de l'âge. La banque prend une part de ce que paie chaque client, l'intérêt,
+   * jusqu'à récupérer le montant plus ce même intérêt. Exemple à 20 % : 10 000 $ empruntés,
+   * 20 % de chaque versement, jusqu'à 12 000 $ remboursés.
+   */
+  loans: {
+    min: 1000,
+    /** Pas du curseur. */
+    step: 500,
+    /** Ce qu'elle prête par client actif. */
+    cashPerClient: 250,
+    /** Moins on demande, plus l'intérêt est élevé : du plus petit prêt au plus gros du jeu. Ajouté
+     *  aux parts des quatre levées, il doit rester sous 1, sinon un client coûterait du CASH. */
+    interest: { smallest: 0.35, largest: 0.15 },
   },
 
   /** Ressources de départ et économie globale. */
@@ -218,13 +237,13 @@ export const BALANCE = {
       /** Temps de travail d'un poste RH entre deux promotions. */
       promotionEverySec: 120,
     },
-    /** Finance : elle permet de lever des fonds (`ages.*.funding`) et tient les comptes. Chaque effet
+    /** Finance : elle négocie levées de fonds (`ages.*.funding`) et prêts (`loans`), et tient les comptes. Chaque effet
      *  est donné par poste tenu par un Manager, jusqu'à un maximum. */
     finance: {
       age: 'startup',
       buildCost: 350,
       buildTimeSec: 35,
-      /** Baisse de la part demandée par les investisseurs. */
+      /** Baisse de la part des investisseurs, et de l'intérêt de la banque. */
       shareCut: { perDesk: 0.1, max: 0.5 },
       /** Baisse des charges des étages. */
       chargesCut: { perDesk: 0.05, max: 0.4 },
@@ -380,6 +399,7 @@ export const BALANCE = {
      * - `hr`                  : bureaux RH visés en tout au garage, puis avec 1, 2... étages ;
      * - `finance`             : bureaux Finance visés, de la même façon ;
      * - `rounds`              : levées de fonds qu'il s'autorise en tout, dès qu'il le peut ;
+     * - `loans`               : emprunte quand il lui manque du CASH pour s'agrandir ;
      * - `promotes`            : fait promouvoir ses équipes par les RH dès qu'il le peut ;
      * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
      * - `teamBuildingBelow`   : humeur moyenne sous laquelle il offre un team building
@@ -400,6 +420,7 @@ export const BALANCE = {
         hr: [0],
         finance: [0],
         rounds: 0,
+        loans: false,
         promotes: false,
         upgrades: 2,
         teamBuildingBelow: 1.5,
@@ -416,7 +437,8 @@ export const BALANCE = {
         headOfs: false,
         hr: [0, 0, 1],
         finance: [0, 0, 1],
-        rounds: 1,
+        rounds: 0,
+        loans: false,
         promotes: false,
         upgrades: 3,
         teamBuildingBelow: 2,
@@ -426,14 +448,15 @@ export const BALANCE = {
         aimsAtWeakness: false,
       },
       normal: {
-        decisionIntervalSec: 6,
-        cashReserve: 3000,
+        decisionIntervalSec: 8,
+        cashReserve: 4000,
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
         hr: [0, 0, 1, 2],
         finance: [0, 1],
-        rounds: 2,
+        rounds: 1,
+        loans: false,
         promotes: true,
         upgrades: 4,
         teamBuildingBelow: 2.5,
@@ -443,14 +466,15 @@ export const BALANCE = {
         aimsAtWeakness: false,
       },
       hard: {
-        decisionIntervalSec: 2,
-        cashReserve: 1600,
+        decisionIntervalSec: 3,
+        cashReserve: 2500,
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
         hr: [0, 0, 1, 2],
         finance: [0, 1, 1, 2],
         rounds: 3,
+        loans: false,
         promotes: true,
         upgrades: 4,
         teamBuildingBelow: 3,
@@ -467,7 +491,8 @@ export const BALANCE = {
         headOfs: true,
         hr: [0, 0, 1, 2, 3],
         finance: [0, 1, 2, 3, 4],
-        rounds: 3,
+        rounds: 4,
+        loans: true,
         promotes: true,
         upgrades: 4,
         teamBuildingBelow: 3,

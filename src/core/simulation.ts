@@ -7,14 +7,15 @@ import {
   chargesPerSec,
   deskOutput,
   divertedShare,
-  effectiveRevenuePerPayment,
   expectedStaySec,
   growth,
   hirings,
   hrCoverage,
   legalFeesPerSec,
+  loanInstalment,
   marketingCashCostPerSec,
   moodOf,
+  nextPayment,
   recruitBlocker,
   recruiters,
   recruits,
@@ -65,16 +66,17 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   }
 
   // 4) Versements périodiques : toutes les billingCycleSec, chaque client paie
-  //    cashPerPayment, son compteur décroît, et il churn quand il atteint 0.
+  //    son prix (paliers du MVP compris), son compteur décroît, et il churn quand il atteint 0.
+  //    Les investisseurs et la banque se servent au passage.
   if (!down) s.billingTimerSec += dt;
   while (s.billingTimerSec >= b.revenue.billingCycleSec) {
     s.billingTimerSec -= b.revenue.billingCycleSec;
-    // Le montant intègre les bonus cumulés des paliers d'amélioration MVP.
-    const cashPerPayment = effectiveRevenuePerPayment(s, b);
-    for (const c of s.clients) {
-      r.cash += cashPerPayment;
-      c.paymentsRemaining -= 1;
+    r.cash += nextPayment(s, b);
+    if (s.loan) {
+      s.loan.due -= loanInstalment(s, b);
+      if (s.loan.due <= 0) s.loan = null;
     }
+    for (const c of s.clients) c.paymentsRemaining -= 1;
     s.clients = s.clients.filter((c) => c.paymentsRemaining > 0);
   }
 

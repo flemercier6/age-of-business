@@ -16,13 +16,6 @@ export const AGE_LABEL: Record<Age, string> = {
   corpo: 'Age of Corpo',
 };
 
-/** Levée de fonds conclue : le CASH reçu, et la part de ce que paie chaque client promise en échange. */
-export interface Round {
-  age: Age;
-  cash: number;
-  share: number;
-}
-
 /** Vrai si l'entreprise a atteint cet âge, ou l'a dépassé. */
 export function reached(s: GameState, age: Age): boolean {
   return AGES.indexOf(s.age) >= AGES.indexOf(age);

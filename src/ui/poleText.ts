@@ -27,7 +27,7 @@ export function poleEffect(type: ZoneType, b: Balance): string {
     case 'hr':
       return 'Recrute et suit l’équipe';
     case 'finance':
-      return 'Lève des fonds, réduit les frais';
+      return 'Négocie fonds et prêts, réduit les frais';
   }
 }
 
@@ -46,7 +46,7 @@ export function poleRole(s: GameState, type: ZoneType, b: Balance): string {
     case 'finance': {
       const { shareCut, chargesCut, auditCut } = finance;
       const cut = (on: 'shareCut' | 'chargesCut' | 'auditCut'): string => percent(financeCut(s, on, b));
-      return `Permet de lever des fonds. Chaque Finance allège la part des investisseurs (−${percent(shareCut.perDesk)}), les charges (−${percent(chargesCut.perDesk)}) et les contrôles fiscaux (−${percent(auditCut.perDesk)}).<br>En ce moment : −${cut('shareCut')}, −${cut('chargesCut')} et −${cut('auditCut')}`;
+      return `Négocie les levées de fonds et les prêts bancaires. Chaque Finance allège la part des investisseurs et l’intérêt de la banque (−${percent(shareCut.perDesk)}), les charges (−${percent(chargesCut.perDesk)}) et les contrôles fiscaux (−${percent(auditCut.perDesk)}).<br>En ce moment : −${cut('shareCut')}, −${cut('chargesCut')} et −${cut('auditCut')}`;
     }
   }
 }

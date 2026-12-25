@@ -1,8 +1,9 @@
 import type { Balance } from '../config/balance';
-import type { Age, Round } from './ages';
+import type { Age } from './ages';
 import type { Amenity } from './amenity';
 import type { Client } from './client';
 import { createEmployee, type Employee } from './employee';
+import type { Loan, Round } from './funding';
 import { createOffice, type Office } from './office';
 import type { Resources } from './resources';
 import type { AttackType, IncidentType, ZoneType } from './types';
@@ -43,6 +44,8 @@ export interface GameState {
   age: Age;
   /** Levées de fonds conclues : leurs parts s'ajoutent, pour toujours. */
   rounds: Round[];
+  /** Prêt bancaire en cours. */
+  loan: Loan | null;
   office: Office;
   zones: Zone[];
   amenities: Amenity[];
@@ -93,6 +96,7 @@ export function createInitialState(balance: Balance): GameState {
   return {
     age: 'garage',
     rounds: [],
+    loan: null,
     office,
     zones: [],
     amenities: [],

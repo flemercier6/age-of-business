@@ -134,8 +134,10 @@ export class GameScene extends Phaser.Scene {
     this.game.canvas.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
     this.setupCameraInput();
-    this.input.keyboard?.on('keydown-UP', () => this.showFloor(this.floor + 1));
-    this.input.keyboard?.on('keydown-DOWN', () => this.showFloor(this.floor - 1));
+    // Sur un curseur (montant d'un prêt), les flèches le font bouger au lieu de changer d'étage.
+    const go = (step: number) => () => document.activeElement instanceof HTMLInputElement || this.showFloor(this.floor + step);
+    this.input.keyboard?.on('keydown-UP', go(1));
+    this.input.keyboard?.on('keydown-DOWN', go(-1));
 
     const saved = loadRace();
     this.hud.openStartMenu(saved, (level) => {

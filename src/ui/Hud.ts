@@ -3,6 +3,7 @@ import { advanceBlocker, AGE_LABEL, ageBlocker, AGES, nextAge, reached, type Age
 import type { Amenity } from '../core/amenity';
 import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
+import { roundBlocker, roundOffer } from '../core/funding';
 import type { Departure, GameState } from '../core/gamestate';
 import { space } from '../core/office';
 import { playbook } from '../core/aiPlayer';
@@ -19,11 +20,11 @@ import {
   fireBlocker,
   freeSpace,
   floorsOwned,
-  fundingBlocker,
-  fundingOffer,
   headcountLimit,
   hirings,
   investorsShare,
+  loanShare,
+  nextPayment,
   isBrandDecaying,
   measureBlocker,
   moodLevel,
@@ -54,6 +55,7 @@ import { nameOf } from '../render/theme';
 import { loadLevel, saveLevel } from '../save';
 import type { AmenityType, AttackType, EmployeeProfile, GridPos, ZoneType } from '../core/types';
 import type { Zone } from '../core/zone';
+import { fundingHtml } from './fundingMenu';
 import { agePriceHtml, ageUnlocks, emblemHtml, FUNDING_LABEL } from './ageText';
 import { AMENITY_LABEL, amenityEffect } from './amenityText';
 import { ATTACK_LABEL, attackOutcome, attackRisk, MEASURE_LABEL, protectionAdvice } from './attackText';
@@ -75,6 +77,7 @@ interface LiveMenu {
   render: () => string | null;
   click: (btn: HTMLButtonElement) => void;
   hover?: (btn: HTMLButtonElement) => void;
+  input?: (field: HTMLInputElement) => void;
 }
 
 /**
@@ -126,6 +129,9 @@ export class Hud {
   /** Menu d'une case ou d'un bureau : il suit la partie tant qu'il est ouvert. */
   private live: LiveMenu | null = null;
 
+  /** Montant du prêt choisi au curseur, ou null tant qu'on n'y a pas touché. */
+  private loanCash: number | null = null;
+
   /** Cases que prendrait l'aménagement survolé dans le menu, à montrer sur le plateau. */
   preview: GridPos[] = [];
 
@@ -175,6 +181,7 @@ export class Hud {
       ${this.stat('BURN /s', 'v-burn')}
       ${this.stat('REVENU /s', 'v-rev')}
       ${this.stat('INVESTISSEURS', 'v-investors')}
+      ${this.stat('PRÊT', 'v-loan')}
       ${this.stat('SURVIE', 'v-time')}
       ${this.stat(`COURSE → ${win}`, 'v-race')}
     `;
@@ -211,6 +218,10 @@ export class Hud {
     );
     this.overlayEl.addEventListener('click', (e) => this.onLiveMenu(e, (menu, btn) => menu.click(btn)));
     this.overlayEl.addEventListener('mouseover', (e) => this.onLiveMenu(e, (menu, btn) => menu.hover?.(btn)));
+    this.overlayEl.addEventListener('input', (e) => {
+      this.live?.input?.(e.target as HTMLInputElement);
+      this.syncLiveMenu();
+    });
     this.btnRotate.addEventListener('click', () => {
       if (this.selectedZoneId !== null) this.dispatch({ kind: 'rotate', id: this.selectedZoneId });
     });
@@ -302,10 +313,26 @@ export class Hud {
     const html = menu.render();
     if (html === null) this.closeOverlay();
     else if (html !== menu.html) {
+      menu.html = html;
+      if (this.patchParts(html)) return;
       const scroll = this.overlayEl.firstElementChild?.scrollTop ?? 0;
-      this.overlayEl.innerHTML = menu.html = html;
+      this.overlayEl.innerHTML = html;
       this.overlayEl.firstElementChild!.scrollTop = scroll;
     }
+  }
+
+  /** Ne redessine que les `data-part` qui ont changé, si le menu en a et que ce sont toujours les
+   *  mêmes : le reste, un curseur qu'on fait glisser par exemple, n'est pas touché. */
+  private patchParts(html: string): boolean {
+    const fresh = document.createElement('template');
+    fresh.innerHTML = html;
+    const parts = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('[data-part]')];
+    const shown = parts(this.overlayEl);
+    const next = parts(fresh.content);
+    const names = (list: HTMLElement[]): string => list.map((el) => el.dataset.part).join();
+    if (shown.length === 0 || names(shown) !== names(next)) return false;
+    shown.forEach((el, i) => el.innerHTML !== next[i].innerHTML && (el.innerHTML = next[i].innerHTML));
+    return true;
   }
 
   private onLiveMenu(e: Event, act: (menu: LiveMenu, btn: HTMLButtonElement) => void): void {
@@ -502,7 +529,7 @@ export class Hud {
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>Améliorer le produit</h2>
-        <p>Chaque client paie ${price(clientPrice(s, this.balance))}, toutes les ${this.balance.revenue.billingCycleSec} s${investorsShare(s) > 0 ? `, dont ${price(effectiveRevenuePerPayment(s, this.balance))} pour vous` : ''}.</p>
+        <p>Chaque client paie ${price(clientPrice(s, this.balance))}, toutes les ${this.balance.revenue.billingCycleSec} s${investorsShare(s) + loanShare(s) > 0 ? `, dont ${price(effectiveRevenuePerPayment(s, this.balance))} pour vous` : ''}.</p>
         <div class="options">
           <button id="release" class="zone-eng" ${notYet || s.resources.tech < cost ? 'disabled' : ''}>
             Sortir la version ${s.flags.versions + 2} <span class="cost">${notYet ?? `${cost} TECH`}</span>
@@ -672,6 +699,12 @@ export class Hud {
     investorsEl.textContent = percent(share);
     investorsEl.title = 'Leur part de ce que paie chaque client';
     investorsEl.parentElement!.hidden = share === 0;
+    const loanEl = this.value('v-loan');
+    loanEl.parentElement!.hidden = !s.loan;
+    if (s.loan) {
+      loanEl.textContent = money(s.loan.due);
+      loanEl.title = `Reste à rembourser : la banque prend ${percent(s.loan.share)} de ce que paie chaque client`;
+    }
     this.value('v-time').textContent = this.formatTime(s.elapsedSec);
 
     // Course — score des deux parties.
@@ -730,10 +763,11 @@ export class Hud {
       this.btnExpand.disabled = true;
     }
 
-    const offer = fundingOffer(s, b);
-    const closed = fundingBlocker(s, b);
-    this.btnFund.innerHTML = `Lever des fonds <span class="cost">${offer ? `<span class="wide-only">${FUNDING_LABEL[s.age]} · </span><span class="nowrap">${money(offer.cash)}</span>` : closed}</span>`;
-    this.btnFund.disabled = blocked || !offer;
+    const offer = roundOffer(s, b);
+    const ready = roundBlocker(s, b) ? '' : 'enough';
+    const terms = offer ? `<span class="wide-only">${FUNDING_LABEL[s.age]} · </span><span class="nowrap">${money(offer.cash)}</span>` : 'Prêt bancaire';
+    this.btnFund.innerHTML = `Financement <span class="cost ${ready}">${terms}</span>`;
+    this.btnFund.disabled = this.locked;
 
     // Statut : pause > message flash > rien.
     if (s.paused && !s.gameOver) {
@@ -748,14 +782,14 @@ export class Hud {
       if (salaryTotal > 0) {
         const nextSal = Math.ceil(secondsToNextPayroll(s, b));
         if (nextSal <= nextPay) {
-          this.statusEl.textContent = `Paie dans ${nextSal}s (−${salaryTotal} $) · Clients dans ${nextPay}s (+${money(s.clients.length * effectiveRevenuePerPayment(s, b))})`;
+          this.statusEl.textContent = `Paie dans ${nextSal}s (−${salaryTotal} $) · Clients dans ${nextPay}s (+${money(nextPayment(s, b))})`;
           this.statusEl.style.color = salaryTotal > s.resources.cash ? 'var(--bad)' : 'var(--warn)';
         } else {
-          this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${money(s.clients.length * effectiveRevenuePerPayment(s, b))})`;
+          this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${money(nextPayment(s, b))})`;
           this.statusEl.style.color = 'var(--good)';
         }
       } else {
-        this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${money(s.clients.length * effectiveRevenuePerPayment(s, b))})`;
+        this.statusEl.textContent = `Prochain versement clients dans ${nextPay}s (+${money(nextPayment(s, b))})`;
         this.statusEl.style.color = 'var(--good)';
       }
     } else {
@@ -811,7 +845,7 @@ export class Hud {
       <div class="modal wide">
         <h2>Les quatre âges</h2>
         <ol class="ages">${cards.join('')}</ol>
-        ${fundingOffer(s, b) && next ? `<p>La levée ${FUNDING_LABEL[s.age]} n’existe que pendant l’${AGE_LABEL[s.age]}.</p>` : ''}
+        ${roundOffer(s, b) && next ? `<p>La levée ${FUNDING_LABEL[s.age]} n’existe que pendant l’${AGE_LABEL[s.age]}.</p>` : ''}
         <div class="options">${go}<button id="ages-close">Fermer</button></div>
       </div>
     `;
@@ -823,38 +857,25 @@ export class Hud {
     this.overlayEl.classList.add('active');
   }
 
-  /** Levée de fonds de l'âge en cours : ce qu'on reçoit, et ce que chaque client rapportera ensuite. */
+  /** Levée de fonds de l'âge en cours et prêt bancaire, avec leurs conditions. */
   openFunding(): void {
-    const s = this.lastState;
-    const b = this.balance;
-    const offer = s && fundingOffer(s, b);
-    if (this.locked || !offer) return;
-    const blocker = fundingBlocker(s, b);
-    const now = effectiveRevenuePerPayment(s, b);
-    const after = clientPrice(s, b) * (1 - investorsShare(s) - offer.share);
-    const past = s.rounds.map((r) => `<li>${FUNDING_LABEL[r.age]} : ${money(r.cash)} reçus, ${percent(r.share)} par client</li>`);
-    this.overlayEl.innerHTML = `
-      <div class="modal">
-        <h2>Lever des fonds : ${FUNDING_LABEL[s.age]}</h2>
-        <dl class="deal">
-          <dt>Vous recevez</dt><dd class="good">+${money(offer.cash)}</dd>
-          <dt>Les investisseurs prennent</dt><dd class="bad">${percent(offer.share)} de ce que paie chaque client</dd>
-          ${s.flags.mvpLaunched ? `<dt>Un client vous rapporte</dt><dd>${price(now)} → ${price(after)} par versement</dd>` : ''}
-        </dl>
-        <p>Pour tous vos clients, jusqu’à la fin de la partie. La ${FUNDING_LABEL[s.age]} n’existe que pendant l’${AGE_LABEL[s.age]}.</p>
-        ${past.length > 0 ? `<h3>Déjà levé</h3><ul class="past">${past.join('')}</ul>` : ''}
-        <div class="options">
-          <button id="fund-sign" class="zone-fin" ${s.paused || blocker ? 'disabled' : ''}>Signer<span class="cost">${blocker ?? ''}</span></button>
-          <button id="fund-close">Fermer</button>
-        </div>
-      </div>
-    `;
-    document.getElementById('fund-sign')?.addEventListener('click', () => {
-      this.dispatch({ kind: 'raiseFunds' });
-      this.closeOverlay();
+    if (this.locked || !this.lastState) return;
+    let amount = 0;
+    this.openLive({
+      html: '',
+      render: () => {
+        const s = this.lastState!;
+        const { loanMax } = this.balance.ages[s.age];
+        amount = Math.max(this.balance.loans.min, Math.min(this.loanCash ?? loanMax / 2, loanMax));
+        return fundingHtml(s, amount, this.balance);
+      },
+      input: ({ valueAsNumber }) => (this.loanCash = valueAsNumber),
+      click: ({ id }) => {
+        if (id === 'fund-sign') this.dispatch({ kind: 'raiseFunds' });
+        if (id === 'loan-sign') this.dispatch({ kind: 'borrow', cash: amount });
+        this.closeOverlay();
+      },
     });
-    document.getElementById('fund-close')?.addEventListener('click', () => this.closeOverlay());
-    this.overlayEl.classList.add('active');
   }
 
   /** Fiche d'un employé : qui il est, le métier qu'il fait, et ce que les RH peuvent décider pour une recrue. */

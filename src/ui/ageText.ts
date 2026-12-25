@@ -7,7 +7,7 @@ import { money } from './format';
 import { POLE } from './poleText';
 
 /** Nom de la levée de fonds de chaque âge. */
-export const FUNDING_LABEL: Record<Age, string> = { garage: '', startup: 'Seed', scaleup: 'Série A', corpo: 'Série B' };
+export const FUNDING_LABEL: Record<Age, string> = { garage: 'Seed', startup: 'Série A', scaleup: 'Série B', corpo: 'Série C' };
 
 /** Emblème d'un âge, rendu par tools/art/ages.py. */
 export const emblemHtml = (age: Age): string => `<img class="emblem" src="assets/age_${age}.webp" alt="">`;
@@ -32,7 +32,7 @@ const PROFILE: Record<EmployeeProfile, string> = { stagiaire: 'Stagiaires', mana
 
 /** Tout ce qu'un âge ouvre, lu dans balance.ts : le menu ne peut pas mentir. */
 export function ageUnlocks(age: Age, b: Balance): string[] {
-  const { floors, funding } = b.ages[age];
+  const { floors, loanMax } = b.ages[age];
   const opens = <K extends string>(table: Record<K, { age: Age }>): K[] => (Object.keys(table) as K[]).filter((key) => table[key].age === age);
   const before = b.ages[AGES[Math.max(0, AGES.indexOf(age) - 1)]].floors;
   const list: string[] = [];
@@ -41,7 +41,8 @@ export function ageUnlocks(age: Age, b: Balance): string[] {
   const poles = opens<ZoneType>(b.zones).map((type) => POLE[type].label);
   if (poles.length > 0) list.push(`Pôles ${poles.join(', ')}`);
   if (floors === 0) list.push('Le MVP');
-  if (funding) list.push(`Levée de fonds : ${FUNDING_LABEL[age]}`);
+  list.push(`Levée de fonds : ${FUNDING_LABEL[age]}`);
+  if (loanMax > 0) list.push(`Prêts jusqu’à ${money(loanMax)}`);
   list.push(...opens<EmployeeProfile>(b.profiles).map((p) => PROFILE[p]));
   b.product.upgrades.forEach((u, i) => u.age === age && list.push(`Produit : palier ${i + 1}`));
   if (b.product.versions.age === age) list.push('Nouvelles versions du produit');
