@@ -8,6 +8,7 @@ import {
   deskOutput,
   divertedShare,
   expectedStaySec,
+  grip,
   growth,
   hirings,
   hrCoverage,
@@ -42,8 +43,8 @@ export function tick(s: GameState, dt: number, b: Balance): void {
     train(s, zone, dt);
     const output = deskOutput(s, zone, b);
     if (zone.type === 'engineering') r.tech += b.zones.engineering.techPerSec * output * dt;
-    // Les faux avis couvrent les campagnes.
-    if (zone.type === 'marketing' && s.effects.smear === 0) r.brand += b.zones.marketing.brandPerSec * output * dt;
+    // Les faux avis couvrent les campagnes, selon la protection.
+    if (zone.type === 'marketing') r.brand += b.zones.marketing.brandPerSec * output * (1 - grip(s, 'smear', b)) * dt;
   }
   r.cash -= marketingCashCostPerSec(s, b) * dt;
 
@@ -93,6 +94,7 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   for (const a of s.amenities) a.buildSecondsRemaining = Math.max(0, a.buildSecondsRemaining - dt);
   updateTeam(s, dt, b);
   s.promotionSec = Math.max(0, s.promotionSec - dt * strengthOf(s, 'hr', b));
+  s.strikeInSec = Math.max(0, s.strikeInSec - dt);
   fillVacancies(s, b);
   advanceHirings(s, dt, b);
   for (const key of Object.keys(s.effects) as LastingEffect[]) s.effects[key] = Math.max(0, s.effects[key] - dt);
@@ -104,7 +106,6 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   if (r.cash <= 0) {
     r.cash = 0;
     s.gameOver = true;
-    s.gameOverReason = 'Faillite';
   }
 }
 

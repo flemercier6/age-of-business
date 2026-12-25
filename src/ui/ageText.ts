@@ -2,9 +2,10 @@ import type { Balance } from '../config/balance';
 import { AGES, type Age } from '../core/ages';
 import type { AmenityType, AttackType, EmployeeProfile, ZoneType } from '../core/types';
 import { AMENITY_LABEL } from './amenityText';
-import { MEASURE_LABEL } from './attackText';
+import { ATTACK_LABEL, MEASURE_LABEL } from './attackText';
 import { money } from './format';
 import { POLE } from './poleText';
+import { VICTORY_LABEL } from './victoryMenu';
 
 /** Nom de la levée de fonds de chaque âge. */
 export const FUNDING_LABEL: Record<Age, string> = { garage: 'Seed', startup: 'Série A', scaleup: 'Série B', corpo: 'Série C' };
@@ -49,5 +50,10 @@ export function ageUnlocks(age: Age, b: Balance): string[] {
   list.push(...opens<AmenityType>(b.amenities).map((a) => AMENITY_LABEL[a]));
   const measures = opens<AttackType>(b.rivalry.measures).map((m) => MEASURE_LABEL[m]);
   if (measures.length > 0) list.push(`Protections : ${measures.join(', ')}`);
+  const attacks = opens<AttackType>(b.rivalry.attacks).map((a) => ATTACK_LABEL[a]);
+  if (attacks.length > 0) list.push(`Attaques : ${attacks.join(', ')}`);
+  const { ipo, buyout } = b.victory;
+  const victories = opens({ ipo, buyout }).map((v) => VICTORY_LABEL[v]);
+  if (victories.length > 0) list.push(`Victoires : ${victories.join(', ')}`);
   return list;
 }

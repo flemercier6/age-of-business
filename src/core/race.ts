@@ -1,16 +1,21 @@
 import type { Balance, RivalLevel } from '../config/balance';
-import { chooseAttack, playbook, rivalDecide } from './aiPlayer';
+import { canPress, chooseAttack, playbook, rivalDecide } from './aiPlayer';
+import { applyCommand } from './commands';
 import { createInitialState, type GameState } from './gamestate';
 import { applyIncident, INCIDENTS } from './incident';
-import { attack, handOver, type AttackOutcome } from './rivalry';
+import { handOver } from './rivalry';
 import { floorsOwned } from './selectors';
 import { tick } from './simulation';
-import { ENGINES, type AttackType, type Engine, type IncidentType } from './types';
+import { ENGINES, type Engine, type IncidentType } from './types';
+import { monopolyNeeds, stepBid, stepListing, type VictoryType } from './victory';
+import { needBlocker } from './needs';
 
 /**
- * Une partie : deux entreprises qui courent vers le même nombre de clients. Données
- * pures, donc sérialisables : c'est aussi ce qu'on enregistre pour la reprendre.
+ * Une partie : deux entreprises face à face, jusqu'à ce que l'une gagne (voir victory.ts).
+ * Données pures, donc sérialisables : c'est aussi ce qu'on enregistre pour la reprendre.
  */
+export type Side = 'player' | 'rival';
+
 export interface Race {
   level: RivalLevel;
   /** Façon de grandir du concurrent, tirée au hasard. */
@@ -25,9 +30,10 @@ export interface Race {
   lastIncident: { type: IncidentType; impact: number; atSec: number } | null;
   /** Temps avant que le concurrent prépare son prochain coup bas (secondes). */
   nextAttackSec: number;
-  /** Dernier coup bas porté au joueur, pour que l'écran le raconte. */
-  lastAttack: (AttackOutcome & { type: AttackType; atSec: number }) | null;
-  winner: 'player' | 'rival' | null;
+  /** Qui tient le monopole, et depuis combien de temps (secondes). */
+  monopoly: { side: Side; heldSec: number } | null;
+  winner: Side | null;
+  victory: VictoryType | null;
 }
 
 export function createRace(level: RivalLevel, b: Balance): Race {
@@ -40,15 +46,16 @@ export function createRace(level: RivalLevel, b: Balance): Race {
     incident: { type: drawIncident(null), inSec: b.incidents.firstSec },
     lastIncident: null,
     nextAttackSec: drawDelay(playbook(level, b).attackEverySec),
-    lastAttack: null,
+    monopoly: null,
     winner: null,
+    victory: null,
   };
 }
 
 /** Avance la partie d'un pas de dt secondes, sauf si elle est en pause ou finie. */
 export function stepRace(race: Race, dt: number, b: Balance): void {
   const { player, rival, incident } = race;
-  if (race.winner || player.paused || player.gameOver) return;
+  if (race.winner || player.paused) return;
   tick(player, dt, b);
   tick(rival, dt, b);
 
@@ -69,10 +76,31 @@ export function stepRace(race: Race, dt: number, b: Balance): void {
     race.incident = { type: drawIncident(incident.type), inSec: drawDelay(b.incidents.everySec) };
   }
 
-  const goal = b.competition.winClients;
-  if (player.gameOver) return;
-  if (player.clients.length >= goal) race.winner = 'player';
-  else if (rival.clients.length >= goal) race.winner = 'rival';
+  stepVictories(race, dt, b);
+}
+
+/** Fait avancer les quatre victoires. À égalité, celle du joueur est examinée d'abord. */
+function stepVictories(race: Race, dt: number, b: Balance): void {
+  const win = (winner: Side, victory: VictoryType): void => {
+    if (!race.winner) Object.assign(race, { winner, victory });
+  };
+  if (race.player.gameOver) win('rival', 'bankruptcy');
+  if (race.rival.gameOver) win('player', 'bankruptcy');
+
+  const sides = [['player', race.player, race.rival], ['rival', race.rival, race.player]] as const;
+  const leader = sides.find(([, s, foe]) => !needBlocker(monopolyNeeds(s, foe, b)))?.[0];
+  if (!leader) race.monopoly = null;
+  else {
+    // Passer sous la barre, même un instant, remet le compteur à zéro.
+    if (race.monopoly?.side !== leader) race.monopoly = { side: leader, heldSec: 0 };
+    race.monopoly.heldSec += dt;
+    if (race.monopoly.heldSec >= b.victory.monopoly.holdSec) win(leader, 'monopoly');
+  }
+
+  for (const [side, s, foe] of sides) {
+    if (stepListing(s, dt, b)) win(side, 'ipo');
+    if (stepBid(s, foe, dt, b)) win(side, 'buyout');
+  }
 }
 
 /**
@@ -80,15 +108,18 @@ export function stepRace(race: Race, dt: number, b: Balance): void {
  * garage, et ne frappe jamais pendant l'annonce d'un imprévu.
  */
 function stepRivalry(race: Race, dt: number, b: Balance): void {
-  const { player, rival, lastAttack } = race;
+  const { player, rival } = race;
   handOver(player.divertedClients.splice(0), rival);
+  handOver(rival.divertedClients.splice(0), player);
 
   if (floorsOwned(player) === 0) return;
-  race.nextAttackSec -= dt;
+  // Entrer en bourse ou lancer un rachat fait de vous une cible.
+  const eager = player.listing || player.bid || canPress(rival, race.level, b);
+  race.nextAttackSec -= dt * (eager ? b.competition.eagerness : 1);
   if (race.nextAttackSec > 0 || race.incident.inSec <= b.incidents.noticeSec) return;
-  const type = chooseAttack(rival, player, race.level, lastAttack?.type ?? null, b);
+  const type = chooseAttack(rival, player, race.level, b);
   if (!type) return;
-  race.lastAttack = { type, ...attack(rival, player, type, b), atSec: player.elapsedSec };
+  applyCommand(rival, { kind: 'attack', type }, b, player);
   race.nextAttackSec = drawDelay(playbook(race.level, b).attackEverySec);
 }
 

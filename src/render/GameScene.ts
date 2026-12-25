@@ -14,7 +14,7 @@ import { IsoProjection } from './projection/IsoProjection';
 import { preloadSprites } from './sprites';
 import { AI_W, CANVAS, COLORS, computeBoardLayout, DPR, HUD_BOT_H, HUD_TOP_H, LABEL_FONT, PLAYER_W } from './theme';
 import { ZoneRenderer } from './ZoneRenderer';
-import { inside } from '../core/office';
+import { usable } from '../core/office';
 import type { GridPos, OfficeLevel } from '../core/types';
 
 /** Au-delà, les sprites pré-rendus deviennent flous. */
@@ -158,7 +158,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private autosave(): void {
-    if (this.started && !this.race.winner && !this.state.gameOver) saveRace(this.race);
+    if (this.started && !this.race.winner) saveRace(this.race);
   }
 
   private setupCameras(
@@ -178,7 +178,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private dispatch(cmd: Command): void {
-    const res = applyCommand(this.state, cmd, BALANCE);
+    const res = applyCommand(this.state, cmd, BALANCE, this.aiState);
     if (!res.ok && res.reason) this.hud.flash(res.reason);
     // Nouvel étage : on y monte tout de suite.
     if (res.ok && cmd.kind === 'expand') this.showFloor(this.state.office.floors - 1);
@@ -222,7 +222,7 @@ export class GameScene extends Phaser.Scene {
       floor,
       ...this.projection.screenToTile(world.x, world.y),
     };
-    return inside(this.state.office, pos) ? pos : null;
+    return usable(this.state.office, pos) ? pos : null;
   }
 
   private setupCameraInput(): void {
@@ -313,7 +313,8 @@ export class GameScene extends Phaser.Scene {
 
   private updateHoveredTile(): void {
     const ptr = this.input.activePointer;
-    if (ptr.x > PLAYER_W) {
+    // Rien n'est survolé chez le concurrent, ni quand la souris est sur un menu ou une barre.
+    if (ptr.x > PLAYER_W || !this.input.isOver) {
       this.hoveredTile = null;
       return;
     }
@@ -323,7 +324,7 @@ export class GameScene extends Phaser.Scene {
   /** Fait avancer la partie par pas fixes, l'enregistre, et annonce son issue. */
   private advance(deltaMs: number): void {
     const { race } = this;
-    if (race.winner || this.state.gameOver) return;
+    if (race.winner) return;
     const stepMs = BALANCE.simulation.fixedStepMs;
     this.accumulator = Math.min(this.accumulator + deltaMs, stepMs * MAX_STEPS_PER_FRAME);
     for (; this.accumulator >= stepMs; this.accumulator -= stepMs) stepRace(race, stepMs / 1000, BALANCE);
@@ -333,8 +334,10 @@ export class GameScene extends Phaser.Scene {
       this.saveTimer = 0;
       this.autosave();
     }
-    if (race.winner) this.hud.showRaceResult(race);
-    if (race.winner || this.state.gameOver) clearRace();
+    if (race.winner) {
+      this.hud.showRaceResult(race);
+      clearRace();
+    }
   }
 
   override update(_time: number, deltaMs: number): void {
@@ -354,7 +357,7 @@ export class GameScene extends Phaser.Scene {
     this.zones.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
     this.amenities.sync(this.state, floor, this.projection, zoom, this.hoveredTile, deltaMs);
     // La pause n'existe que chez le joueur, mais elle arrête aussi les employés du concurrent.
-    const working = !this.state.paused && !this.state.gameOver && !this.race.winner;
+    const working = !this.state.paused && !this.race.winner;
     this.employeesR.sync(this.state, floor, this.projection, zoom, this.hoveredTile, selected, deltaMs, working);
     this.hud.sync(this.race, floor, selected);
 

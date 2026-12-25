@@ -52,7 +52,7 @@ html, body {
 #overlay {
   display: none;
   position: absolute;
-  inset: 62px 0 70px;
+  inset: var(--top, 62px) 0 var(--bar, 70px);
   pointer-events: none;
   align-items: center;
   justify-content: center;
@@ -106,18 +106,20 @@ html, body {
 }
 #hud-incident strong { color: var(--warn); }
 
-/* Coup bas du concurrent : rouge s'il a porté, vert s'il a été déjoué. */
-#hud-attack:empty { display: none; }
-#hud-attack {
+/* Un bandeau par ligne, côte à côte s'il y en a plusieurs. */
+#hud-attack, #hud-victory { display: flex; flex-wrap: wrap; }
+/* Coups bas et victoires en marche : rouge pour ce qui nuit au joueur, vert pour ce qui l'avance. */
+#hud-attack > div, #hud-victory > div {
+  flex: 1 1 auto;
   padding: 6px 10px;
   font-size: 12px;
   line-height: 1.45;
   background: rgba(74, 27, 42, 0.94);
   border-bottom: 1px solid var(--bad);
 }
-#hud-attack strong { color: var(--bad); }
-#hud-attack.won { background: rgba(28, 62, 42, 0.94); border-color: var(--good); }
-#hud-attack.won strong { color: var(--good); }
+#hud-attack strong, #hud-victory strong { color: var(--bad); }
+#hud-attack > .won, #hud-victory > .won { background: rgba(28, 62, 42, 0.94); border-color: var(--good); }
+#hud-attack > .won strong, #hud-victory > .won strong { color: var(--good); }
 
 .stat {
   display: flex;
@@ -231,7 +233,6 @@ button .cost { color: var(--muted); float: right; }
 .options .row { display: flex; gap: 6px; }
 .options .row button { flex: 1; }
 
-/* Protections : une fiche par coup bas possible, sa jauge, et la mesure à acheter. */
 .modal.side { width: min(520px, calc(100% - 16px)); }
 .modal.side .amenities { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
 /* Sur grand écran, le menu d'une case s'ouvre du côté du concurrent : on voit ce qu'on aménage. */
@@ -239,15 +240,23 @@ button .cost { color: var(--muted); float: right; }
   #overlay:has(.side) { justify-content: flex-end; padding-right: 12px; }
 }
 .modal.wide { width: min(640px, calc(100% - 16px)); }
-.protections { margin: 0 0 14px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 22px; }
-.protections li { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr auto; gap: 5px 10px; font-size: 13px; }
-.protections .gauge { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
-.protections .gauge div { height: 100%; background: var(--good); }
-.protections p { grid-column: 1 / -1; margin: 0; font-size: 11px; line-height: 1.45; }
-.protections em { color: var(--text); font-style: normal; }
-.protections button { grid-column: 1 / -1; padding: 6px 9px; font-size: 12px; text-align: left; }
-.protections button.owned { border-color: var(--good); opacity: 1; }
-.protections button.owned .cost { color: var(--good); }
+/* Concurrence : une fiche par coup bas, à porter à gauche, à parer à droite. */
+.modal.wide:has(.attacks) { width: min(1060px, calc(100% - 16px)); }
+.modal.wide:has(.victories) { width: min(820px, calc(100% - 16px)); }
+.attacks { margin: 0 0 14px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 24px; }
+.attacks h3 { margin: 0; color: var(--text); font-size: 13px; }
+.attacks p { margin: 2px 0 6px; font-size: 11px; line-height: 1.45; }
+.duel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.duel button { width: 100%; padding: 6px 9px; font-size: 12px; text-align: left; }
+.duel button .cost { display: block; float: none; }
+.duel button.owned { border-color: var(--good); opacity: 1; }
+.duel button.owned .cost { color: var(--good); }
+.duel p { margin: 4px 0 0; }
+.tag { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: rgba(74, 27, 42, 0.94); color: var(--bad); font-size: 10px; font-weight: 400; }
+.gauge { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.gauge div { height: 100%; background: var(--good); }
+.duel .gauge { margin-top: 6px; }
+
 .start-menu button { display: flex; flex-direction: column; gap: 2px; }
 .start-menu small { color: var(--muted); font-size: 11px; }
 button.picked { border-color: var(--accent); }
@@ -338,6 +347,7 @@ button.picked { border-color: var(--accent); }
 .enough, .short { white-space: nowrap; }
 .enough { color: var(--good); }
 .short { color: var(--muted); }
+.danger { color: var(--bad) !important; }
 
 #label-ai {
   text-align: right;
@@ -372,10 +382,15 @@ button.picked { border-color: var(--accent); }
 .offers section > h3 { color: var(--text); font-size: 13px; }
 .offers section > p { margin: 8px 0; }
 /* Les deux boutons de signature sont à la même hauteur. */
-.offers [data-part$="-sign"] { margin-top: auto; }
-.offers [data-part$="-sign"] button { width: 100%; text-align: left; }
-.offers .gauge { height: 4px; margin-bottom: 10px; border-radius: 2px; background: var(--border); overflow: hidden; }
-.offers .gauge div { height: 100%; background: var(--good); }
+.offers .sign { margin-top: auto; }
+.offers .sign button { width: 100%; text-align: left; }
+.offers .gauge { margin-bottom: 10px; }
+.victories section > p { font-size: 11px; line-height: 1.45; }
+.victories .gauge { margin-bottom: 0; }
+.victories .needs { margin: 0 0 8px; }
+.victories .his { margin: auto 0 0; padding-top: 8px; }
+.victories b { color: var(--text); }
+.victories .bad { color: var(--bad); }
 .amount { margin-top: 12px; color: var(--muted); font-size: 11px; }
 .amount input { display: block; width: 100%; margin: 6px 0 2px; accent-color: var(--fin); cursor: pointer; }
 .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
@@ -431,16 +446,19 @@ button.picked { border-color: var(--accent); }
   /* Le menu prend toute la place : la pastille d'âge lui laisse la sienne. */
   #app:has(#overlay.active) #side-labels { visibility: hidden; }
   .ages .emblem { max-width: 92px; }
-  /* Cinq boutons sur une ligne, prix en dessous ; l'aide clavier ne sert pas au doigt. */
+  /* Six boutons sur une ligne, prix en dessous ; l'aide clavier ne sert pas au doigt. */
   #controls { padding: 6px; gap: 4px; flex-wrap: nowrap; align-items: stretch; }
   #controls button { flex: 1 1 0; min-width: min-content; font-size: min(10.5px, 2.65vw); line-height: 1.15; padding: 4px 2px; text-align: center; }
   #controls .cost { display: block; float: none; }
   #controls .hint, #btn-rotate:disabled { display: none; }
+  /* Un employé choisi : avec Pivoter en plus, la barre passe sur deux lignes. */
+  #controls:has(#btn-rotate:enabled) { flex-wrap: wrap; }
 
   .wide-only { display: none; }
+  .cap { display: inline-block; }
+  .cap::first-letter { text-transform: uppercase; }
   .nowrap { white-space: nowrap; }
   #person { left: 6px; right: 6px; bottom: calc(var(--bar, 72px) + 6px); width: auto; }
-  #overlay { inset: 80px 0 62px; }
   .modal { padding: 12px 14px; }
   .modal h2 { font-size: 15px; }
   button { font-size: 12px; padding: 7px 10px; }

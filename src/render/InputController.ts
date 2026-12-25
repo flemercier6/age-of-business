@@ -31,7 +31,7 @@ export class InputController {
     if (kb) {
       kb.addCapture('SPACE');
       kb.on('keydown-SPACE', () => {
-        if (!this.state.gameOver && !this.hud.isModalLocked()) this.state.paused = !this.state.paused;
+        if (!this.hud.isModalLocked()) this.state.paused = !this.state.paused;
       });
       kb.on('keydown-R', () => {
         const p = scene.input.activePointer;
@@ -106,7 +106,6 @@ export class InputController {
   private guardCommon(screenX: number, screenY: number): boolean {
     if (screenX < 0 || screenX > CANVAS.width || screenY < 0 || screenY > CANVAS.height) return false;
     if (screenX > PLAYER_W) return false; // plateau du concurrent — ignorer
-    if (this.state.gameOver) return false;
     if (this.hud.isMenuOpen()) {
       if (!this.hud.isModalLocked()) this.hud.closeOverlay();
       return false;

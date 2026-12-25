@@ -40,10 +40,6 @@ interface Seated {
   arriving: number;
 }
 
-/** Sous cette largeur à l'écran (itemWidth × zoom), les étiquettes se gêneraient : on ne
- *  garde que celles du personnage survolé ou sélectionné. */
-const MIN_TILE_FOR_LABELS = 148 * DPR;
-
 /**
  * Dessine les employés :
  * - assignés     : assis à leur bureau, dans l'espace monde ;
@@ -85,7 +81,7 @@ export class EmployeeRenderer {
     working: boolean,
   ): void {
     if (working) this.clockMs += deltaMs;
-    this.syncSeated(state, floor, proj, zoom, hoveredTile, selectedId, deltaMs);
+    this.syncSeated(state, floor, proj, zoom, hoveredTile, deltaMs);
     this.syncBench(state, selectedId);
   }
 
@@ -95,12 +91,10 @@ export class EmployeeRenderer {
     proj: Projection,
     zoom: number,
     hoveredTile: GridPos | null,
-    selectedId: number | null,
     deltaMs: number,
   ): void {
     const byId = new Map(state.employees.map((e) => [e.id, e]));
     const w = proj.itemWidth;
-    const allLabels = w * zoom >= MIN_TILE_FOR_LABELS;
     const seen = new Set<number>();
 
     for (const zone of state.zones) {
@@ -136,18 +130,13 @@ export class EmployeeRenderer {
       const y = c.y + seat.dy * w - v.arriving * w * 0.22;
       v.worker.sync(emp.profile, zone.type, zone.rotation, d, x, y, w, 1 - v.arriving, this.clockMs);
 
-      const selected = emp.id === selectedId;
+      // L'étiquette n'apparaît qu'au survol : le plateau reste dégagé.
       const hovered = hoveredTile !== null && posEquals(hoveredTile, zone.pos);
+      v.pill.setVisible(hovered);
+      if (!hovered) continue;
       const mood = emp.isCofounder ? null : moodLevel(moodOf(emp, state, BALANCE));
-      const named = allLabels || selected || hovered;
-      // Cases trop petites pour les noms : le joueur garde au moins les smileys.
-      v.pill.setVisible(named || (mood !== null && this.benchLayer !== null));
-      const depth = DEPTH.pill(d) + (selected || hovered ? 100 : 0);
-      const label = named ? nameOf(emp) + (hovered ? this.hoverDetails(emp, zone) : '') : '';
-      const size = pillFontSize(w, zoom);
-      // Un employé furieux s'agite : il peut partir d'une seconde à l'autre.
-      const shake = mood === 1 && !state.paused ? (Math.sin(this.clockMs / 55) * size * 0.1) / zoom : 0;
-      v.pill.sync(label, x + shake, y - w * 0.245, size, zoom, ZONE_DOT[zone.type], mood, selected, depth);
+      const label = nameOf(emp) + this.hoverDetails(emp, zone);
+      v.pill.sync(label, x, y - w * 0.245, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], mood, DEPTH.pill(d) + 100);
     }
 
     for (const [id, v] of this.seated) {

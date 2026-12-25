@@ -13,8 +13,8 @@ export const LEVEL_LABEL: Record<RivalLevel, string> = {
 
 export const LEVEL_STYLE: Record<RivalLevel, string> = {
   veryEasy: 'Il hésite, laisse dormir son CASH et n’achète un étage qu’après vous. Rares coups bas.',
-  easy: 'Il joue lentement, n’achète un étage qu’après vous et débauche vos équipes.',
-  normal: 'Il suit son propre plan. Procès, fausses démos : il commence à vous gêner.',
-  hard: 'Il enchaîne vite et fait monter ses équipes en grade. Tous les coups sont permis, piratage compris.',
-  veryHard: 'Il investit sans temps mort et frappe souvent, là où vous êtes le plus faible.',
+  easy: 'Il joue lentement et investit tard. Quelques coups bas.',
+  normal: 'Il suit son propre plan, emprunte peu et vous gêne souvent.',
+  hard: 'Ses équipes sont bien réparties et il s’endette pour grandir. Tous les coups sont permis, piratage compris.',
+  veryHard: 'Il ne perd pas une seconde, retient ce qui marche contre vous et frappe sans relâche. Très peu de joueurs le battront.',
 };

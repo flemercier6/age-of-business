@@ -136,7 +136,7 @@ export class ZoneRenderer {
     v.pill.setVisible(pillVisible);
     if (pillVisible) {
       const label = ZONE_LABEL[zone.type] + (zone.hiring ? ' · recrutement en cours' : '');
-      v.pill.sync(label, x, y - w * 0.34, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], null, false, DEPTH.pill(d) + 100);
+      v.pill.sync(label, x, y - w * 0.34, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], null, DEPTH.pill(d) + 100);
     }
 
     v.progress.clear();

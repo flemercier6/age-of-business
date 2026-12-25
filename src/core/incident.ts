@@ -1,15 +1,17 @@
 import type { Balance } from '../config/balance';
 import type { GameState } from './gamestate';
-import { financeCut, moodOf, priceCut, recruits, staffed } from './selectors';
+import { financeCut, moodOf, recruits, staffed } from './selectors';
 import { leave } from './simulation';
 import type { IncidentType } from './types';
+import { shakeStock } from './victory';
 
 /**
  * Imprévus de la vie d'entreprise. Chacun vise un domaine : la panne ceux qui ont
  * délaissé l'Engineering, le bad buzz la BRAND, le chasseur de têtes l'humeur, le
- * contrôle fiscal le CASH qui dort et la Finance, la guerre des prix le produit.
+ * contrôle fiscal le CASH qui dort et la Finance. S'ils touchent une entreprise cotée,
+ * son action décroche.
  */
-export const INCIDENTS: IncidentType[] = ['outage', 'badBuzz', 'headhunter', 'audit', 'priceWar', 'boom'];
+export const INCIDENTS: IncidentType[] = ['outage', 'badBuzz', 'headhunter', 'audit', 'boom'];
 
 /** Durée d'une panne pour cette entreprise : chaque Engineering occupé la raccourcit. */
 export function outageSec(s: GameState, b: Balance): number {
@@ -34,7 +36,12 @@ export function auditShare(s: GameState, b: Balance): number {
 
 /** Applique un imprévu. Renvoie son ampleur : secondes, clients, recrues, $ ou %. */
 export function applyIncident(s: GameState, type: IncidentType, b: Balance): number {
-  if (s.gameOver) return 0;
+  const impact = happen(s, type, b);
+  if (impact > 0 && type !== 'boom') shakeStock(s, 1, b);
+  return impact;
+}
+
+function happen(s: GameState, type: IncidentType, b: Balance): number {
   const cfg = b.incidents;
   switch (type) {
     case 'outage':
@@ -52,9 +59,6 @@ export function applyIncident(s: GameState, type: IncidentType, b: Balance): num
       s.resources.cash -= tax;
       return Math.round(tax);
     }
-    case 'priceWar':
-      s.effects.priceWar = cfg.priceWar.durationSec;
-      return Math.round(priceCut(s, b) * 100);
     case 'boom':
       s.effects.boom = cfg.boom.durationSec;
       return Math.round(cfg.boom.clientsBonus * 100);

@@ -26,7 +26,7 @@ export class Pill {
   /**
    * (x, y) = pointe de l'étiquette, juste au-dessus de la tête. `fontSize` est
    * une taille à l'ÉCRAN : le zoom est compensé, l'étiquette reste donc nette
-   * et discrète quand on s'approche. Un `label` vide ne laisse que le smiley.
+   * et discrète quand on s'approche.
    */
   sync(
     label: string,
@@ -37,29 +37,28 @@ export class Pill {
     dot: number,
     /** Humeur de 1 à 5, ou null pour afficher la pastille. */
     mood: number | null,
-    selected: boolean,
     depth: number,
   ): void {
     const size = Math.round(fontSize);
-    const key = `${label}|${size}|${dot}|${mood}|${selected}`;
+    const key = `${label}|${size}|${dot}|${mood}`;
     const h = size * 1.75;
     const tip = size * 0.32;
     const markR = size * (mood === null ? 0.26 : 0.6);
     const textX = size * (mood === null ? 1.35 : 1.75);
-    const width = () => (label ? this.text.width + textX + size * 0.7 : h);
+    const width = () => this.text.width + textX + size * 0.7;
     if (key !== this.drawnKey) {
       this.drawnKey = key;
-      this.text.setText(label).setFontSize(size).setColor(selected ? COLORS.pillTextSelected : COLORS.pillText);
+      this.text.setText(label).setFontSize(size);
       const w = width();
       const g = this.g;
       g.clear();
       g.fillStyle(0x000000, 0.18);
       g.fillRoundedRect(-w / 2, -h - tip + size * 0.14, w, h, h / 2);
-      g.fillStyle(selected ? COLORS.selection : COLORS.pill, 1);
+      g.fillStyle(COLORS.pill, 1);
       g.fillRoundedRect(-w / 2, -h - tip, w, h, h / 2);
       g.fillTriangle(-tip, -tip - 1, tip, -tip - 1, 0, 0);
       if (mood === null) {
-        g.fillStyle(selected ? COLORS.pill : dot, 1).fillCircle(-w / 2 + size * 0.85, -h / 2 - tip, markR);
+        g.fillStyle(dot, 1).fillCircle(-w / 2 + size * 0.85, -h / 2 - tip, markR);
       } else {
         drawSmiley(g, -w / 2 + h / 2, -h / 2 - tip, markR, mood);
       }

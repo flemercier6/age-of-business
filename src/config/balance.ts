@@ -202,9 +202,9 @@ export const BALANCE = {
       buildTimeSec: 35,
       /** BRAND produite par seconde (se stabilise à brandPerSec / brand.erosionPerSec). */
       brandPerSec: 1 / 3,
-      cashCostPerSec: 5,
+      cashCostPerSec: 2,
       /** Clients qui viennent d'eux-mêmes, par point de BRAND et par seconde. */
-      clientsPerSecPerBrand: 0.0043,
+      clientsPerSecPerBrand: 0.004,
     },
     sales: {
       age: 'garage',
@@ -212,7 +212,7 @@ export const BALANCE = {
       buildTimeSec: 35,
       baseClientsPerSec: 1 / 30,
       /** Bonus d'acquisition par point de BRAND, pour TOUS les Sales à la fois... */
-      brandMultiplierPerBrand: 0.025,
+      brandMultiplierPerBrand: 0.034,
       /** ... jusqu'à ce niveau de BRAND : au-delà, on les connaît déjà. */
       brandForMaxBonus: 40,
     },
@@ -277,7 +277,7 @@ export const BALANCE = {
     ],
     /** Nouvelles versions, sans limite : chacune fait venir des clients toute seule, pour
      *  toujours, et coûte `techCostStep` de plus que la précédente. */
-    versions: { age: 'startup', techCost: 160, techCostStep: 32, clientsPerSec: 0.13 },
+    versions: { age: 'startup', techCost: 160, techCostStep: 16, clientsPerSec: 0.12 },
   },
 
   /** Réputation (BRAND). */
@@ -290,21 +290,24 @@ export const BALANCE = {
    * Les locaux : `size` = [rangées, colonnes] par étage, chaque case recevant un bureau ou un
    * morceau d'aménagement. `headcount` : employés que chaque étage autorise en plus, moins que de
    * cases, donc le reste sert aux aménagements. `chargesPerSec` se paie en continu, même vide.
-   * L'immeuble s'achète étage par étage.
+   * L'immeuble s'achète étage par étage. `entrance` : cases [rangée, colonne] devant la porte de la
+   * rue, au premier niveau : elles restent libres.
    */
   offices: {
     garage: {
       size: [2, 2],
+      entrance: [],
       floors: [{ cash: 0, chargesPerSec: 0, headcount: 4 }],
     },
     office: {
       size: [6, 5],
+      entrance: [[2, 0], [3, 0]],
       floors: [
-        { cash: 2500, chargesPerSec: 3, headcount: 20 },
-        { cash: 8000, chargesPerSec: 9, headcount: 20 },
-        { cash: 20000, chargesPerSec: 22, headcount: 20 },
-        { cash: 45000, chargesPerSec: 38, headcount: 20 },
-        { cash: 80000, chargesPerSec: 56, headcount: 20 },
+        { cash: 2500, chargesPerSec: 4, headcount: 20 },
+        { cash: 8000, chargesPerSec: 14, headcount: 20 },
+        { cash: 20000, chargesPerSec: 36, headcount: 20 },
+        { cash: 45000, chargesPerSec: 64, headcount: 20 },
+        { cash: 80000, chargesPerSec: 96, headcount: 20 },
       ],
     },
   },
@@ -332,68 +335,114 @@ export const BALANCE = {
     headhunter: { belowMood: 3, leaveChance: 0.5 },
     /** Contrôle fiscal : part du CASH qui dort en caisse. */
     audit: { cashShare: 0.2 },
-    /** Guerre des prix : baisse des versements, moins forte à chaque palier du MVP. */
-    priceWar: { durationSec: 90, cut: 0.4, cutPerUpgrade: 0.1 },
     /** Engouement pour le secteur : les clients arrivent plus vite. */
     boom: { durationSec: 60, clientsBonus: 0.5 },
   },
 
   /**
-   * Coups bas du concurrent contre le joueur. Ils tombent sans prévenir : on ne s'en protège
-   * que d'avance, en investissant dans le domaine visé et en achetant la mesure prévue
-   * contre chacun (`measures`). Les deux s'ajoutent, jusqu'à 100 %.
+   * Coups bas d'une entreprise contre l'autre, les mêmes pour les deux. Ils tombent sans prévenir :
+   * on ne s'en protège que d'avance, en investissant dans le domaine visé et en achetant la mesure
+   * prévue contre chacun (`measures`). Les deux s'ajoutent, jusqu'à 100 %.
    */
   rivalry: {
-    /** Ce qu'un coup bas coûte à son auteur : des secondes de ses propres revenus. */
-    price: { revenueSec: 10, minCash: 300 },
+    /** Temps entre deux coups bas d'une même entreprise. */
+    cooldownSec: 45,
+    /** Un coup bas coûte à son auteur des secondes de ses propres revenus (`attacks.*.revenueSec`),
+     *  et au moins ce montant. */
+    minCash: 300,
     /** Coup illégal déjoué (protection à 100 %) : part de son CASH que son auteur paie en amende. */
     fineShare: 0.1,
     /** Mesures achetées une fois pour toutes, et la part du coup que chacune arrête. `age` : celui où
-     *  l'on peut acheter la mesure, et où un concurrent peut porter le coup. */
-    measureShield: 0.7,
+     *  l'on peut l'acheter, toujours avant que l'autre puisse porter le coup (`attacks.*.age`). Elles se
+     *  paient toutes en CASH : aucune façon de grandir n'est mieux protégée qu'une autre d'office. */
+    measureShield: 0.5,
     measures: {
-      poach: { age: 'startup', cash: 1800, tech: 0 },
-      brandBid: { age: 'startup', cash: 1000, tech: 0 },
-      lawsuit: { age: 'scaleup', cash: 0, tech: 100 },
-      smear: { age: 'scaleup', cash: 1400, tech: 0 },
-      fakeDemos: { age: 'startup', cash: 0, tech: 70 },
-      hack: { age: 'scaleup', cash: 0, tech: 140 },
+      poach: { age: 'startup', cash: 1800 },
+      brandBid: { age: 'startup', cash: 1000 },
+      priceWar: { age: 'startup', cash: 1500 },
+      lawsuit: { age: 'startup', cash: 1600 },
+      smear: { age: 'startup', cash: 1400 },
+      fakeDemos: { age: 'startup', cash: 1200 },
+      hack: { age: 'startup', cash: 2000 },
     },
     attacks: {
       /** Débauchage : part de l'équipe approchée, parmi les recrues sous cette humeur. Elles
-       *  partent chez le concurrent. */
-      poach: { belowMood: 3.5, teamShare: 0.15 },
+       *  partent chez l'auteur, s'il a la place. */
+      poach: { age: 'startup', revenueSec: 12, belowMood: 3.5, teamShare: 0.15 },
       /** Enchères sur notre nom (Google Ads) : part des nouveaux clients détournés. Il faudrait
        *  `brandShield` de BRAND pour ne plus rien perdre. */
-      brandBid: { durationSec: 90, clientsDiverted: 0.5, brandShield: 80 },
-      /** Procès en contrefaçon : part des revenus mangée par les avocats. */
-      lawsuit: { durationSec: 90, revenueShare: 0.4, shieldPerUpgrade: 0.25 },
+      brandBid: { age: 'startup', revenueSec: 12, durationSec: 90, clientsDiverted: 0.5, brandShield: 80 },
+      /** Guerre des prix : la cible doit baisser les siens. Des comptes bien tenus l'amortissent, par
+       *  poste Finance tenu par un Manager. L'auteur, lui, vend à perte : c'est cher. */
+      priceWar: { age: 'startup', revenueSec: 20, durationSec: 90, cut: 0.4, shieldPerDesk: 0.1 },
+      /** Procès en contrefaçon : la cible paie en avocats `billShare` fois ce que l'auteur a dépensé. Le
+       *  plus riche des deux peut donc étouffer l'autre. Chaque palier du MVP protège. */
+      lawsuit: { age: 'scaleup', revenueSec: 20, durationSec: 90, billShare: 2, shieldPerUpgrade: 0.12 },
       /** Faux avis : part de la BRAND perdue, puis plus aucun gain pendant ce temps. */
-      smear: { durationSec: 60, brandLost: 0.6, shieldPerMarketer: 0.15 },
+      smear: { age: 'scaleup', revenueSec: 10, durationSec: 60, brandLost: 0.6, shieldPerMarketer: 0.15 },
       /** Fausses demandes de démo : ralentit les Sales, sauf les profils assez méfiants (1 = jamais dupe). */
       fakeDemos: {
+        age: 'startup',
+        revenueSec: 10,
         durationSec: 75,
         salesLost: 0.5,
         wariness: { stagiaire: 0, manager: 0.3, headOf: 1, cofounder: 1 },
       },
       /** Piratage du fichier clients : part des clients qui passent chez le concurrent. */
-      hack: { clientsStolen: 0.2, shieldPerEngineer: 0.15 },
+      hack: { age: 'scaleup', revenueSec: 25, clientsStolen: 0.2, shieldPerEngineer: 0.15 },
     },
   },
 
-  /** Course contre le concurrent. */
+  /**
+   * Quatre façons de gagner, ouvertes aux deux entreprises (voir victory.ts). La première, la
+   * faillite de l'autre, n'a pas de réglage : sa caisse tombe à zéro.
+   */
+  victory: {
+    /** Monopole : tenir `clients` clients et `share` du marché, sans jamais passer dessous. */
+    monopoly: { clients: 300, share: 0.8, holdSec: 360 },
+    /**
+     * Entrée en bourse : des frais, des conditions, puis un cours à tenir au-dessus de `delistPrice`.
+     * Il suit les ventes, comparées à ce que le marché attend : le record, plus `growthPerMin`
+     * chaque minute. Chaque coup dur public (coup bas, imprévu) coûte jusqu'à `shock`.
+     */
+    ipo: {
+      age: 'corpo',
+      cash: 300000,
+      clients: 200,
+      brand: 40,
+      finance: 3,
+      holdSec: 600,
+      startPrice: 100,
+      delistPrice: 80,
+      growthPerMin: 0.02,
+      /** Le marché juge les ventes en moyenne sur ce temps : une vague passagère ne fait pas un record. */
+      averageSec: 60,
+      /** Temps que met le cours à se remettre d'un coup dur. */
+      reactionSec: 40,
+      shock: 10,
+    },
+    /**
+     * Rachat : le prix est ce que vaut l'autre (caisse, étages, `valueSec` de revenus), multiplié par
+     * `premium`. Il faut être `clientsRatio` fois plus gros, et le rester `closingSec` : sinon l'offre
+     * tombe, et `breakFee` du prix est perdu.
+     */
+    buyout: { age: 'corpo', finance: 3, clientsRatio: 3, valueSec: 600, premium: 3, minCash: 300000, roundTo: 10000, closingSec: 180, breakFee: 0.3 },
+  },
+
+  /** Le concurrent. */
   competition: {
-    /** Premier à atteindre ce nombre de clients actifs simultanément gagne. */
-    winClients: 300,
     /** Niveau proposé à la première partie. */
     defaultLevel: 'normal',
     /**
      * Le concurrent, du plus facile au plus coriace. Comme dans Age of Empires II, il
      * ne triche à AUCUN niveau : même CASH de départ, mêmes prix, mêmes limites, et ses
      * coups bas (`rivalry`) lui coûtent du CASH. Un niveau ne change que sa façon de jouer :
+     * - `strategy`            : sa répartition des équipes (`strategies`) ;
      * - `decisionIntervalSec` : temps de réflexion entre deux actions ;
      * - `cashReserve`         : CASH qu'il garde de côté, donc investi trop tard ;
+     * - `reserveSec`          : réserve en plus, en secondes de ses revenus, pour tenir un procès ;
      * - `followsPlayer`       : ne s'agrandit que si le joueur est déjà plus grand que lui ;
+     * - `rushesAges`          : change d'âge sans attendre le dernier étage du sien ;
      * - `recruits`            : profil embauché d'ordinaire ;
      * - `headOfs`             : prend des Head of dans son métier principal dès que sa BRAND suffit ;
      * - `hr`                  : bureaux RH visés en tout au garage, puis avec 1, 2... étages ;
@@ -407,14 +456,21 @@ export const BALANCE = {
      * - `amenities`           : aménagements installés à chaque étage, dans l'ordre ;
      * - `attacks`             : coups bas qu'il s'autorise, légaux d'abord, puis illégaux ;
      * - `attackEverySec`      : temps entre deux coups bas, tiré dans cet intervalle ;
-     * - `aimsAtWeakness`      : vise ce que le joueur protège le moins, au lieu de choisir
-     *                           au hasard.
+     * - `learns`              : retente les coups bas qui sont le mieux passés, au lieu de choisir
+     *                           au hasard. Il ne voit pas les protections du joueur ;
+     * - `protectsAfter`       : achète la mesure contre un coup bas après l'avoir pris tant de fois ;
+     * - `protectShare`        : part de sa caisse sous laquelle une protection s'achète sans attendre ;
+     * - `savesFrom`           : part des frais de bourse à partir de laquelle il n'achète plus rien d'autre ;
+     * - `buysRival`           : rachète le joueur s'il en a les moyens.
      */
     levels: {
       veryEasy: {
+        strategy: 'usual',
         decisionIntervalSec: 20,
         cashReserve: 4000,
+        reserveSec: 0,
         followsPlayer: true,
+        rushesAges: false,
         recruits: 'manager',
         headOfs: false,
         hr: [0],
@@ -426,31 +482,20 @@ export const BALANCE = {
         teamBuildingBelow: 1.5,
         amenities: [],
         attacks: ['brandBid'],
-        attackEverySec: [540, 720],
-        aimsAtWeakness: false,
+        attackEverySec: [360, 540],
+        learns: false,
+        protectsAfter: 9,
+        protectShare: 0,
+        savesFrom: 1,
+        buysRival: false,
       },
       easy: {
+        strategy: 'usual',
         decisionIntervalSec: 10,
-        cashReserve: 4700,
-        followsPlayer: true,
-        recruits: 'manager',
-        headOfs: false,
-        hr: [0, 0, 1],
-        finance: [0, 0, 1],
-        rounds: 0,
-        loans: false,
-        promotes: false,
-        upgrades: 3,
-        teamBuildingBelow: 2,
-        amenities: [],
-        attacks: ['brandBid', 'poach'],
-        attackEverySec: [420, 560],
-        aimsAtWeakness: false,
-      },
-      normal: {
-        decisionIntervalSec: 8,
         cashReserve: 4000,
+        reserveSec: 0,
         followsPlayer: false,
+        rushesAges: false,
         recruits: 'manager',
         headOfs: false,
         hr: [0, 0, 1, 2],
@@ -461,14 +506,21 @@ export const BALANCE = {
         upgrades: 4,
         teamBuildingBelow: 2.5,
         amenities: ['pingPong'],
-        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos'],
-        attackEverySec: [210, 330],
-        aimsAtWeakness: false,
+        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'priceWar'],
+        attackEverySec: [180, 280],
+        learns: false,
+        protectsAfter: 3,
+        protectShare: 0,
+        savesFrom: 1,
+        buysRival: false,
       },
-      hard: {
-        decisionIntervalSec: 3,
-        cashReserve: 2500,
+      normal: {
+        strategy: 'usual',
+        decisionIntervalSec: 5,
+        cashReserve: 3000,
+        reserveSec: 10,
         followsPlayer: false,
+        rushesAges: false,
         recruits: 'manager',
         headOfs: false,
         hr: [0, 0, 1, 2],
@@ -479,27 +531,63 @@ export const BALANCE = {
         upgrades: 4,
         teamBuildingBelow: 3,
         amenities: ['phoneBox', 'pingPong', 'kitchen'],
-        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
-        attackEverySec: [180, 280],
-        aimsAtWeakness: false,
+        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'priceWar'],
+        attackEverySec: [90, 140],
+        learns: false,
+        protectsAfter: 1,
+        protectShare: 0,
+        savesFrom: 1,
+        buysRival: false,
       },
-      veryHard: {
-        decisionIntervalSec: 1,
-        cashReserve: 600,
+      hard: {
+        strategy: 'mastered',
+        decisionIntervalSec: 4,
+        cashReserve: 2000,
+        reserveSec: 20,
         followsPlayer: false,
+        rushesAges: true,
         recruits: 'manager',
         headOfs: true,
         hr: [0, 0, 1, 2, 3],
-        finance: [0, 1, 2, 3, 4],
+        finance: [0, 1, 1, 2, 3],
         rounds: 4,
         loans: true,
         promotes: true,
         upgrades: 4,
-        teamBuildingBelow: 3,
+        teamBuildingBelow: 3.3,
         amenities: ['phoneBox', 'pingPong', 'kitchen'],
-        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
-        attackEverySec: [140, 220],
-        aimsAtWeakness: true,
+        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'priceWar', 'smear', 'hack'],
+        attackEverySec: [100, 150],
+        learns: false,
+        protectsAfter: 1,
+        protectShare: 0,
+        savesFrom: 1,
+        buysRival: true,
+      },
+      veryHard: {
+        strategy: 'mastered',
+        decisionIntervalSec: 1,
+        cashReserve: 1500,
+        reserveSec: 25,
+        followsPlayer: false,
+        rushesAges: true,
+        recruits: 'manager',
+        headOfs: true,
+        hr: [0, 1, 2, 3, 4],
+        finance: [0, 1, 1, 2, 3],
+        rounds: 4,
+        loans: true,
+        promotes: true,
+        upgrades: 4,
+        teamBuildingBelow: 3.7,
+        amenities: ['phoneBox', 'pingPong', 'kitchen', 'meetingRoom', 'amphi'],
+        attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'priceWar', 'smear', 'hack'],
+        attackEverySec: [60, 80],
+        learns: true,
+        protectsAfter: 1,
+        protectShare: 0.1,
+        savesFrom: 0.3,
+        buysRival: true,
       },
     },
     /**
@@ -507,12 +595,29 @@ export const BALANCE = {
      * sont les bureaux visés en tout au garage, puis avec 1, 2... étages ; tout le reste de
      * l'effectif va à son métier principal.
      * - `servers` : serveurs par bureau d'Engineering.
+     * `usual` est une répartition honnête ; `mastered`, la meilleure trouvée en simulant des centaines
+     * de parties, avec les mêmes règles que le joueur.
      */
     strategies: {
-      sales: { sales: [1], engineering: [1, 2, 3], marketing: [1, 1, 2, 4, 5], servers: 0 },
-      marketing: { sales: [2], engineering: [1, 2, 3], marketing: [1], servers: 0 },
-      engineering: { sales: [2, 4], engineering: [1], marketing: [1, 1, 2, 3], servers: 0.5 },
+      usual: {
+        sales: { sales: [1], engineering: [1, 3, 4], marketing: [1, 2, 3, 4], servers: 0 },
+        marketing: { sales: [2], engineering: [1, 3, 4], marketing: [1], servers: 0 },
+        engineering: { sales: [2, 4], engineering: [1], marketing: [1, 1, 2, 3], servers: 0.5 },
+      },
+      mastered: {
+        sales: { sales: [1], engineering: [1, 6, 12, 17, 22, 26], marketing: [1, 2, 4, 7, 10, 14], servers: 0 },
+        marketing: { sales: [2, 3, 7, 11, 16, 22], engineering: [1, 5, 8, 12, 14, 16], marketing: [1], servers: 0.5 },
+        engineering: { sales: [1, 5, 11, 19, 27, 38], engineering: [1], marketing: [2, 3, 6, 10, 13, 17], servers: 0.35 },
+      },
     },
+    /** Il attaque d'autant plus vite quand le joueur est en bourse ou lance un rachat, ou, s'il est malin
+     *  (`learns`), quand sa caisse dépasse `pressSec` secondes de ses revenus. */
+    eagerness: 2,
+    pressSec: 120,
+    /** Un malin s'abstient quand ses derniers coups sont passés à moins de cette part. Il oublie peu à
+     *  peu, et retente tout au bout de `forgetSec`. */
+    leastHope: 0.35,
+    forgetSec: 900,
     /** Part de l'effectif permis qu'il lui faut avant d'acheter un étage de plus. */
     fullTeam: 0.9,
     /** Une dépense continue (Marketing, serveur) n'est lancée que si le revenu la

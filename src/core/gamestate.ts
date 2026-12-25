@@ -7,6 +7,7 @@ import type { Loan, Round } from './funding';
 import { createOffice, type Office } from './office';
 import type { Resources } from './resources';
 import type { AttackType, IncidentType, ZoneType } from './types';
+import type { Bid, Listing } from './victory';
 import type { Zone } from './zone';
 
 export interface Flags {
@@ -20,11 +21,22 @@ export interface Flags {
 }
 
 /** Coups bas dont l'effet dure un moment. */
-export type LastingAttack = Extract<AttackType, 'brandBid' | 'lawsuit' | 'smear' | 'fakeDemos'>;
+export type LastingAttack = Extract<AttackType, 'brandBid' | 'priceWar' | 'lawsuit' | 'smear' | 'fakeDemos'>;
 
 /** Tout ce dont l'effet dure un moment : imprévus et coups bas. */
-export type LastingEffect = Extract<IncidentType, 'outage' | 'priceWar' | 'boom'> | LastingAttack;
+export type LastingEffect = Extract<IncidentType, 'outage' | 'boom'> | LastingAttack;
 
+/** Un coup bas porté à l'autre entreprise, et ce qu'il a donné. */
+export interface Strike {
+  type: AttackType;
+  /** Part du coup que les protections ont laissé passer, de 0 (déjoué) à 1. */
+  strength: number;
+  /** Ampleur : recrues, clients, points de BRAND ou % ; 0 s'il a été déjoué. */
+  impact: number;
+  /** Amende payée par son auteur, en $. */
+  fine: number;
+  atSec: number;
+}
 
 /** Trace d'un départ, pour prévenir le joueur. */
 export interface Departure {
@@ -65,18 +77,31 @@ export interface GameState {
   payrollTimerSec: number;
   /** Secondes restantes de chaque effet en cours (0 = aucun). */
   effects: Record<LastingEffect, number>;
+  /** Avocats à payer chaque seconde tant qu'un procès dure, sans protection. */
+  legalBill: number;
   /** Travail qui reste aux RH avant de pouvoir mener une autre promotion (secondes d'un poste). */
   promotionSec: number;
   /** Mesures achetées contre les coups bas. */
   measures: AttackType[];
+  /** Coups bas reçus, du plus ancien au plus récent. */
+  struck: AttackType[];
+  /** Coups bas portés à l'autre, du plus ancien au plus récent : leur résultat est tout ce qu'on sait de
+   *  ses protections. Puis le temps avant de pouvoir en porter un nouveau (secondes). */
+  strikes: Strike[];
+  strikeInSec: number;
+  /** Cotation en bourse et offre de rachat en cours : deux façons de gagner (voir victory.ts). */
+  listing: Listing | null;
+  bid: Bid | null;
+  /** Bourse et rachats qui ont échoué, du plus ancien au plus récent. */
+  setbacks: ('ipo' | 'buyout')[];
   /** Clients qui viennent d'être détournés vers le concurrent, en attente de transfert. */
   divertedClients: Client[];
   /** Temps de survie écoulé (secondes). */
   elapsedSec: number;
   /** Pause d'observation : la simulation s'arrête, aucun ordre accepté. */
   paused: boolean;
+  /** Faillite. */
   gameOver: boolean;
-  gameOverReason: string | null;
   /** Compteurs d'identifiants. */
   nextZoneId: number; // zones et aménagements
   nextEmployeeId: number;
@@ -109,14 +134,20 @@ export function createInitialState(balance: Balance): GameState {
     clientAccrual: 0,
     billingTimerSec: 0,
     payrollTimerSec: 0,
-    effects: { outage: 0, priceWar: 0, boom: 0, brandBid: 0, lawsuit: 0, smear: 0, fakeDemos: 0 },
+    effects: { outage: 0, boom: 0, brandBid: 0, priceWar: 0, lawsuit: 0, smear: 0, fakeDemos: 0 },
+    legalBill: 0,
     promotionSec: 0,
     measures: [],
+    struck: [],
+    strikes: [],
+    strikeInSec: 0,
+    listing: null,
+    bid: null,
+    setbacks: [],
     divertedClients: [],
     elapsedSec: 0,
     paused: false,
     gameOver: false,
-    gameOverReason: null,
     nextZoneId: 1,
     nextEmployeeId: balance.start.cofounders + 1,
     nextClientId: 1,

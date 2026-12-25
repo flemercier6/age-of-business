@@ -54,7 +54,6 @@ export const COLORS = {
   selection: 0xf38ba8,
   pill: 0xffffff,
   pillText: '#3a3532',
-  pillTextSelected: '#ffffff',
   progressTrack: 0xd9d3ca,
   /** Pastille des aménagements qui profitent à tous les métiers. */
   sharedDot: 0xe0a23c,

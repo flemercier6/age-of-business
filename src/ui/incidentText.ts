@@ -10,7 +10,6 @@ export const INCIDENT_LABEL: Record<IncidentType, string> = {
   badBuzz: 'Bad buzz',
   headhunter: 'Chasseur de têtes',
   audit: 'Contrôle fiscal',
-  priceWar: 'Guerre des prix',
   boom: 'Engouement du marché',
 };
 
@@ -26,8 +25,6 @@ export function incidentForecast(type: IncidentType, s: GameState, b: Balance): 
       return `${plural(unhappyRecruits(s, b).length, 'recrue')} de mauvaise humeur risquent de partir. Pensez au team building.`;
     case 'audit':
       return `${percent(auditShare(s, b))} de votre CASH, soit ${money(s.resources.cash * auditShare(s, b))}. Investissez avant.`;
-    case 'priceWar':
-      return `Versements en baisse pendant ${cfg.priceWar.durationSec} s. Chaque amélioration du MVP limite la baisse.`;
     case 'boom':
       return `Vos clients arriveront ${percent(cfg.boom.clientsBonus)} plus vite pendant ${cfg.boom.durationSec} s.`;
   }
@@ -44,8 +41,6 @@ export function incidentOutcome({ type, impact }: NonNullable<Race['lastIncident
       return impact > 0 ? `${plural(impact, 'recrue')} en moins.` : 'Personne n’est parti.';
     case 'audit':
       return `−${money(impact)}.`;
-    case 'priceWar':
-      return impact > 0 ? `Vos clients paient ${impact}\u00a0% de moins.` : 'Votre produit tient ses prix.';
     case 'boom':
       return `Vos clients arrivent ${impact}\u00a0% plus vite.`;
   }

@@ -2,9 +2,11 @@ import type { Balance } from '../config/balance';
 import { ageBlocker, advanceBlocker, nextAge } from './ages';
 import { createAmenity } from './amenity';
 import type { Employee } from './employee';
+import { attack, attackBlocker } from './rivalry';
+import { buyoutBlocker, buyoutPrice, ipoBlocker, openListing } from './victory';
 import { loanBlocker, loanTerms, roundBlocker, roundOffer } from './funding';
 import type { GameState } from './gamestate';
-import { createOffice, inside } from './office';
+import { createOffice, usable } from './office';
 import {
   amenityBlocker,
   expandBlocker,
@@ -58,7 +60,10 @@ export type Command =
   | { kind: 'advanceAge' }
   | { kind: 'raiseFunds' }
   | { kind: 'borrow'; cash: number }
-  | { kind: 'protect'; against: AttackType };
+  | { kind: 'protect'; against: AttackType }
+  | { kind: 'attack'; type: AttackType }
+  | { kind: 'goPublic' }
+  | { kind: 'bid' };
 
 export interface CommandResult {
   ok: boolean;
@@ -68,7 +73,8 @@ export interface CommandResult {
 const fail = (reason: string): CommandResult => ({ ok: false, reason });
 const ok = (): CommandResult => ({ ok: true });
 
-export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandResult {
+/** `foe` : l'autre entreprise, visée par les coups bas et les offres de rachat. */
+export function applyCommand(s: GameState, cmd: Command, b: Balance, foe: GameState): CommandResult {
   if (s.gameOver) return fail('Partie terminée');
   if (s.paused) return fail('En pause — aucun ordre possible');
 
@@ -115,6 +121,12 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return borrow(s, cmd.cash, b);
     case 'protect':
       return protect(s, cmd.against, b);
+    case 'attack':
+      return strikeAt(s, foe, cmd.type, b);
+    case 'goPublic':
+      return goPublic(s, b);
+    case 'bid':
+      return bidFor(s, foe, b);
   }
 }
 
@@ -145,7 +157,7 @@ function releaseVersion(s: GameState, b: Balance): CommandResult {
 
 /** Crée un pôle sur une case libre : un bureau, à occuper ensuite. */
 function buildZone(s: GameState, pos: GridPos, type: ZoneType, b: Balance): CommandResult {
-  if (!inside(s.office, pos)) return fail('Hors des locaux');
+  if (!usable(s.office, pos)) return fail('On n’y pose rien');
   if (isOccupied(s, pos)) return fail('Case déjà occupée');
   const blocker = poleBlocker(s, type, b);
   if (blocker) return fail(blocker);
@@ -364,9 +376,34 @@ function borrow(s: GameState, cash: number, b: Balance): CommandResult {
 function protect(s: GameState, against: AttackType, b: Balance): CommandResult {
   const blocker = measureBlocker(s, against, b);
   if (blocker) return fail(blocker);
-  const { cash, tech } = b.rivalry.measures[against];
-  s.resources.cash -= cash;
-  s.resources.tech -= tech;
+  s.resources.cash -= b.rivalry.measures[against].cash;
   s.measures.push(against);
+  return ok();
+}
+
+/** Porte un coup bas à l'autre entreprise. */
+function strikeAt(s: GameState, foe: GameState, type: AttackType, b: Balance): CommandResult {
+  const blocker = attackBlocker(s, foe, type, b);
+  if (blocker) return fail(blocker);
+  attack(s, foe, type, b);
+  return ok();
+}
+
+/** Entre en bourse : il faudra tenir le cours jusqu'au bout. */
+function goPublic(s: GameState, b: Balance): CommandResult {
+  const blocker = ipoBlocker(s, b);
+  if (blocker) return fail(blocker);
+  s.resources.cash -= b.victory.ipo.cash;
+  s.listing = openListing(s, b);
+  return ok();
+}
+
+/** Lance une offre de rachat sur l'autre entreprise. Le prix est payé tout de suite. */
+function bidFor(s: GameState, foe: GameState, b: Balance): CommandResult {
+  const blocker = buyoutBlocker(s, foe, b);
+  if (blocker) return fail(blocker);
+  const cash = buyoutPrice(foe, b);
+  s.resources.cash -= cash;
+  s.bid = { cash, leftSec: b.victory.buyout.closingSec };
   return ok();
 }

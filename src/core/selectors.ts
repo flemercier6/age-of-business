@@ -3,7 +3,7 @@ import { ageBlocker, AGES } from './ages';
 import { spotsThrough, type Amenity, type AmenityRotation, type Spot } from './amenity';
 import type { Employee } from './employee';
 import type { GameState, LastingAttack } from './gamestate';
-import { inside, space } from './office';
+import { usable, space } from './office';
 import { posEquals, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from './types';
 import type { Zone } from './zone';
 
@@ -67,13 +67,18 @@ export function clientCount(s: GameState): number {
   return s.clients.length;
 }
 
-/** Prix payé par un client à chaque versement : paliers du MVP acquis, moins la guerre des prix en cours. */
-export function clientPrice(s: GameState, b: Balance): number {
+/** Prix normal d'un client à chaque versement : paliers du MVP acquis. */
+export function fullClientPrice(s: GameState, b: Balance): number {
   let total = s.mvpRevenuePerPayment;
   for (let i = 0; i < s.flags.mvpUpgradeLevel; i++) {
     total += b.product.upgrades[i].revenuePerPaymentBonus;
   }
-  return total * (1 - priceCut(s, b));
+  return total;
+}
+
+/** Ce que paie vraiment un client : une guerre des prix oblige à casser les siens. */
+export function clientPrice(s: GameState, b: Balance): number {
+  return fullClientPrice(s, b) * (1 - b.rivalry.attacks.priceWar.cut * grip(s, 'priceWar', b));
 }
 
 /** Part du prix payé par chaque client qui va aux investisseurs : celles de toutes les levées. */
@@ -99,12 +104,6 @@ export function loanInstalment(s: GameState, b: Balance): number {
 /** CASH que rapportera le prochain versement de tous les clients. */
 export function nextPayment(s: GameState, b: Balance): number {
   return s.clients.length * clientPrice(s, b) * (1 - investorsShare(s)) - loanInstalment(s, b);
-}
-
-/** Baisse des versements pendant une guerre des prix (0 = aucune) : un bon produit la limite. */
-export function priceCut(s: GameState, b: Balance): number {
-  const { cut, cutPerUpgrade } = b.incidents.priceWar;
-  return s.effects.priceWar > 0 ? Math.max(0, cut - cutPerUpgrade * s.flags.mvpUpgradeLevel) : 0;
 }
 
 /**
@@ -174,7 +173,7 @@ export function findSpot(
   rotations: AmenityRotation[] = [0, 1],
   moving?: Amenity,
 ): Spot | null {
-  const free = (c: GridPos) => inside(s.office, c) && !zoneAt(s, c) && [undefined, moving].includes(amenityAt(s, c));
+  const free = (c: GridPos) => usable(s.office, c) && !zoneAt(s, c) && [undefined, moving].includes(amenityAt(s, c));
   const spots = rotations.flatMap((rotation) => spotsThrough(type, pos, rotation, b));
   return spots.find((spot) => spot.cells.every(free)) ?? null;
 }
@@ -456,12 +455,11 @@ export function measureShield(s: GameState, type: AttackType, b: Balance): numbe
 /** Ce qui empêche d'acheter la mesure contre un coup bas, ou null si c'est possible. */
 export function measureBlocker(s: GameState, type: AttackType, b: Balance): string | null {
   if (s.measures.includes(type)) return 'Déjà en place';
-  const { age, cash, tech } = b.rivalry.measures[type];
+  const { age, cash } = b.rivalry.measures[type];
   const locked = ageBlocker(s, age);
   if (locked) return locked;
   if (type === 'poach' && staffed(s, 'hr') === 0) return 'Il faut une équipe RH';
-  if (s.resources.cash < cash) return 'CASH insuffisant';
-  return s.resources.tech < tech ? 'TECH insuffisante' : null;
+  return s.resources.cash < cash ? 'CASH insuffisant' : null;
 }
 
 /** Protection contre un coup bas, de 0 (aucune) à 1 (il échoue) : la mesure achetée, et ce
@@ -480,6 +478,8 @@ function investedShield(s: GameState, type: AttackType, b: Balance): number {
     }
     case 'brandBid':
       return s.resources.brand / cfg.brandBid.brandShield;
+    case 'priceWar':
+      return strengthOf(s, 'finance', b) * cfg.priceWar.shieldPerDesk;
     case 'lawsuit':
       return s.flags.mvpUpgradeLevel * cfg.lawsuit.shieldPerUpgrade;
     case 'smear':
@@ -495,7 +495,7 @@ function investedShield(s: GameState, type: AttackType, b: Balance): number {
 }
 
 /** Emprise d'un coup bas qui dure : 0 s'il est terminé, jusqu'à 1 si rien n'en protège. */
-function grip(s: GameState, type: LastingAttack, b: Balance): number {
+export function grip(s: GameState, type: LastingAttack, b: Balance): number {
   return s.effects[type] > 0 ? 1 - shieldOf(s, type, b) : 0;
 }
 
@@ -511,6 +511,5 @@ export function salesDrag(s: GameState, b: Balance): number {
 
 /** Frais d'avocat pendant un procès, par seconde. */
 export function legalFeesPerSec(s: GameState, b: Balance): number {
-  const share = b.rivalry.attacks.lawsuit.revenueShare * grip(s, 'lawsuit', b);
-  return share > 0 ? revenuePerSec(s, b) * share : 0;
+  return s.legalBill * grip(s, 'lawsuit', b);
 }

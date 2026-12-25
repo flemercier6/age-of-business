@@ -4,8 +4,9 @@ import { applyCommand, type Command } from './commands';
 import { loanBlocker, loanTerms, roundBlocker } from './funding';
 import type { GameState } from './gamestate';
 import { outageSec } from './incident';
+import { isMet } from './needs';
 import { floorCells } from './office';
-import { attackPrice } from './rivalry';
+import { attackBlocker, attackPrice, lastSeen } from './rivalry';
 import {
   amenityBlocker,
   averageMood,
@@ -14,6 +15,7 @@ import {
   floorsOwned,
   headcountLimit,
   isOccupied,
+  measureBlocker,
   netCashPerSec,
   nextFloor,
   population,
@@ -21,21 +23,25 @@ import {
   promotionBlocker,
   recruiterFreeInSec,
   recruiters,
+  revenuePerSec,
   runningCostPerSec,
   serverCoverage,
-  shieldOf,
   staffed,
   teamBuildingCost,
   unassignedEmployees,
   versionCost,
 } from './selectors';
-import { ENGINES, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from './types';
+import { ATTACKS, ENGINES, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from './types';
+import { buyoutBlocker, ipoBlocker, ipoNeeds } from './victory';
 
 /** Façon de jouer d'un niveau de difficulté (détail des réglages dans balance.ts). */
 export interface Playbook {
+  strategy: 'usual' | 'mastered';
   decisionIntervalSec: number;
   cashReserve: number;
+  reserveSec: number;
   followsPlayer: boolean;
+  rushesAges: boolean;
   recruits: EmployeeProfile;
   headOfs: boolean;
   hr: readonly number[];
@@ -48,14 +54,18 @@ export interface Playbook {
   amenities: readonly AmenityType[];
   attacks: readonly AttackType[];
   attackEverySec: readonly [number, number];
-  aimsAtWeakness: boolean;
+  learns: boolean;
+  protectsAfter: number;
+  protectShare: number;
+  savesFrom: number;
+  buysRival: boolean;
 }
 
 /** Façon de grandir : le métier principal, et les bureaux d'appoint (détail dans balance.ts). */
 export type Strategy = Record<Engine, readonly number[]> & { lead: Engine; servers: number };
 
-export function strategyOf(lead: Engine, b: Balance): Strategy {
-  return { lead, ...b.competition.strategies[lead] };
+export function strategyOf(lead: Engine, play: Playbook, b: Balance): Strategy {
+  return { lead, ...b.competition.strategies[play.strategy][lead] };
 }
 
 /** Ce que voit le concurrent au moment de décider. */
@@ -79,20 +89,21 @@ export function playbook(level: RivalLevel, b: Balance): Playbook {
  * liste de règles écrites à la main et applique la première qui convient. Il passe
  * par applyCommand() comme le joueur, avec les mêmes prix et les mêmes limites.
  *
- * Il ne fait pas faillite : chaque achat laisse `cashReserve` en caisse, chaque dépense
+ * Il ne fait pas faillite tout seul : chaque achat laisse `cashReserve` en caisse, chaque dépense
  * continue (étage, campagne) doit être finançable, et il coupe son Marketing si la
- * caisse fond quand même.
+ * caisse fond quand même. Seuls les coups bas du joueur peuvent le pousser à bout.
  */
-const RULES: Rule[] = [cutCosts, raiseFunds, advance, borrow, launchProduct, staffZone, cheerTeam, promoteLead, expand, equip, buildZone];
+const RULES: Rule[] = [cutCosts, buyRival, goPublic, raiseFunds, protect, advance, borrow, launchProduct, staffZone, cheerTeam, promoteLead, expand, equip, buildZone];
 
 /** Joue une action pour le concurrent. Appelée toutes les `decisionIntervalSec`. */
 export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, lead: Engine, b: Balance): void {
   if (s.gameOver) return;
-  const x: Situation = { s, b, play: playbook(level, b), plan: strategyOf(lead, b), player };
+  const play = playbook(level, b);
+  const x: Situation = { s, b, play, plan: strategyOf(lead, play, b), player };
   for (const rule of RULES) {
     const cmd = rule(x);
     if (cmd) {
-      applyCommand(s, cmd, b);
+      applyCommand(s, cmd, b, player);
       return;
     }
   }
@@ -100,17 +111,31 @@ export function rivalDecide(s: GameState, player: GameState, level: RivalLevel, 
 
 /**
  * Prochain coup bas du concurrent, jamais le même deux fois de suite, ou null s'il n'en a
- * pas les moyens. Les plus malins visent ce que le joueur protège le moins, les autres
- * choisissent au hasard.
+ * pas les moyens. Il ne voit pas les protections du joueur, pas plus que le joueur ne voit les
+ * siennes : les plus malins retentent ce qui est le mieux passé, et s'abstiennent si plus rien ne
+ * passe ; les autres choisissent au hasard.
  */
-export function chooseAttack(s: GameState, player: GameState, level: RivalLevel, previous: AttackType | null, b: Balance): AttackType | null {
+export function chooseAttack(s: GameState, player: GameState, level: RivalLevel, b: Balance): AttackType | null {
   const play = playbook(level, b);
-  if (s.gameOver || !hasReserve(s, play, attackPrice(s, b), b)) return null;
-  const learnt = play.attacks.filter((type) => reached(s, b.rivalry.measures[type].age));
-  const known = learnt.filter((type) => type !== previous || learnt.length === 1);
-  const shields = known.map((type) => shieldOf(player, type, b));
-  const options = play.aimsAtWeakness ? known.filter((_, i) => shields[i] === Math.min(...shields)) : known;
-  return options[Math.floor(Math.random() * options.length)] ?? null;
+  const ready = play.attacks.filter((type) => !attackBlocker(s, player, type, b) && hasReserve(s, play, attackPrice(s, type, b), b));
+  const fresh = ready.filter((type) => type !== s.strikes[s.strikes.length - 1]?.type || ready.length === 1);
+  if (!play.learns) return pick(fresh);
+  const hopeful = fresh.filter((type) => hope(s, type, b) >= b.competition.leastHope);
+  const best = Math.max(...hopeful.map((type) => hope(s, type, b)));
+  return pick(hopeful.filter((type) => hope(s, type, b) === best));
+}
+
+const pick = <T>(list: readonly T[]): T | null => list[Math.floor(Math.random() * list.length)] ?? null;
+
+/** Ce qu'il espère d'un coup bas : ce qui est passé la dernière fois, un souvenir qui s'efface. */
+function hope(s: GameState, type: AttackType, b: Balance): number {
+  const seen = lastSeen(s, type);
+  return seen ? Math.min(1, seen.strength + (s.elapsedSec - seen.atSec) / b.competition.forgetSec) : 1;
+}
+
+/** Vrai s'il a tant de CASH d'avance qu'un coup bas ne le ralentit plus. */
+export function canPress(s: GameState, level: RivalLevel, b: Balance): boolean {
+  return playbook(level, b).learns && s.resources.cash >= revenuePerSec(s, b) * b.competition.pressSec;
 }
 
 /** De quoi payer les dépenses continues quand rien ne rentre : pendant une panne, puis jusqu'au
@@ -121,11 +146,12 @@ function safetyCash(s: GameState, b: Balance): number {
 
 /** Vrai si une dépense laisse la réserve intacte. */
 function hasReserve(s: GameState, play: Playbook, cost: number, b: Balance): boolean {
-  return s.resources.cash - cost >= Math.max(safetyCash(s, b), play.cashReserve);
+  return s.resources.cash - cost >= Math.max(safetyCash(s, b), play.cashReserve, play.reserveSec * revenuePerSec(s, b));
 }
 
 /** Vrai s'il peut payer l'achat. En perte, la réserve sert à embaucher des Sales. */
 function canAfford({ s, b, play }: Situation, cost: number, type?: ZoneType): boolean {
+  if (savesForIpo(s, play, b)) return false;
   const rescue = type === 'sales' && s.flags.mvpLaunched && netCashPerSec(s, b) < 0;
   return rescue ? s.resources.cash - cost >= b.competition.panicCash : hasReserve(s, play, cost, b);
 }
@@ -148,11 +174,12 @@ function cutCosts(x: Situation): Command | null {
 
 /**
  * L'âge que vise le concurrent, ou null : le suivant, dès qu'il a tous les étages que permet le
- * sien (au garage, dès que son MVP est lancé). Un niveau facile attend que le joueur y soit déjà.
+ * sien, ou tous sauf un s'il est pressé (au garage, dès que son MVP est lancé). Un niveau facile attend que le joueur y soit déjà.
  */
 function targetAge({ s, b, play, player }: Situation) {
   const next = nextAge(s);
-  if (!next || !s.flags.mvpLaunched || floorsOwned(s) < b.ages[s.age].floors) return null;
+  if (!next || !s.flags.mvpLaunched) return null;
+  if (floorsOwned(s) < b.ages[s.age].floors - (play.rushesAges ? 1 : 0)) return null;
   return play.followsPlayer && !reached(player, next) ? null : b.ages[next];
 }
 
@@ -160,6 +187,35 @@ function targetAge({ s, b, play, player }: Situation) {
 function advance(x: Situation): Command | null {
   const target = targetAge(x);
   return target && !advanceBlocker(x.s, x.b) && canAfford(x, target.cash) ? { kind: 'advanceAge' } : null;
+}
+
+/** Rachète le joueur dès que c'est possible, si son niveau s'y risque. */
+function buyRival({ s, b, play, player }: Situation): Command | null {
+  return play.buysRival && !buyoutBlocker(s, player, b) ? { kind: 'bid' } : null;
+}
+
+/** Entre en bourse dès qu'il en a les moyens, en gardant de quoi tenir. */
+function goPublic({ s, b, play }: Situation): Command | null {
+  const spare = s.resources.cash - b.victory.ipo.cash >= Math.max(safetyCash(s, b), play.cashReserve);
+  return spare && !ipoBlocker(s, b) ? { kind: 'goPublic' } : null;
+}
+
+/** Vrai quand il ne lui manque que du CASH pour entrer en bourse, et qu'il en est assez près pour ne
+ *  plus rien acheter d'autre. */
+function savesForIpo(s: GameState, play: Playbook, b: Balance): boolean {
+  const missing = s.listing ? [] : ipoNeeds(s, b).filter((need) => !isMet(need));
+  return missing.length === 1 && missing[0].kind === 'cash' && s.resources.cash >= b.victory.ipo.cash * play.savesFrom;
+}
+
+/** Se protège contre un coup bas qu'il a déjà pris `protectsAfter` fois, ou dès que la protection ne
+ *  lui coûte presque rien (`protectShare` de sa caisse). */
+function protect({ s, b, play }: Situation): Command | null {
+  const against = ATTACKS.find((type) => {
+    const { cash } = b.rivalry.measures[type];
+    const wanted = s.struck.filter((hit) => hit === type).length >= play.protectsAfter || cash <= s.resources.cash * play.protectShare;
+    return wanted && !measureBlocker(s, type, b) && hasReserve(s, play, cash, b);
+  });
+  return against ? { kind: 'protect', against } : null;
 }
 
 /** Lève les fonds de son âge, si son niveau s'y risque encore. */
@@ -201,9 +257,12 @@ function runningCost({ b, play }: Situation, type: ZoneType): number {
   return b.profiles[play.recruits].salaryPerSec + (type === 'marketing' ? b.zones.marketing.cashCostPerSec : 0);
 }
 
-/** BRAND qu'il peut dépenser sans retarder l'âge qu'il vise. */
+/** BRAND qu'il peut dépenser sans retarder l'âge qu'il vise ou la bourse. */
 function spareBrand(x: Situation): number {
-  return x.s.resources.brand - (targetAge(x)?.brand ?? 0);
+  const { s, b } = x;
+  const { age, cash, brand } = b.victory.ipo;
+  const listingSoon = reached(s, age) && s.resources.cash >= cash / 2;
+  return s.resources.brand - Math.max(targetAge(x)?.brand ?? 0, listingSoon ? brand : 0);
 }
 
 /** Occupe le premier bureau prêt : un employé libre, de préférence du métier, sinon une recrue. */
@@ -310,7 +369,9 @@ function nextPoles({ s, b, play, plan }: Situation): ZoneType[] {
   if (count('sales') === 0) wanted.push('sales');
   for (const type of ENGINES) if (short(type, plan[type])) wanted.push(type);
   if (short('hr', play.hr)) wanted.push('hr');
-  if (short('finance', play.finance)) wanted.push('finance');
+  // Au dernier âge, la bourse demande une équipe Finance.
+  const bankers = reached(s, b.victory.ipo.age) ? b.victory.ipo.finance : 0;
+  if (short('finance', play.finance) || count('finance') < bankers) wanted.push('finance');
   wanted.push(plan.lead, 'sales');
   return wanted.filter((type) => reached(s, b.zones[type].age));
 }

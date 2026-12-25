@@ -109,7 +109,7 @@ export class AmenityRenderer {
     v.pill.setVisible(hovered);
     if (hovered) {
       const label = `${AMENITY_LABEL[type]} · ${amenityEffect(type, BALANCE)}`;
-      v.pill.sync(label, x, y - w * 0.34, pillFontSize(w, zoom), zoom, dot, null, false, DEPTH.pill(front) + 100);
+      v.pill.sync(label, x, y - w * 0.34, pillFontSize(w, zoom), zoom, dot, null, DEPTH.pill(front) + 100);
     }
 
     v.progress.clear().setDepth(DEPTH.pill(front));
