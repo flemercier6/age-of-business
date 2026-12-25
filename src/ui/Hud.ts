@@ -1,4 +1,5 @@
 import type { Balance, RivalLevel } from '../config/balance';
+import { advanceBlocker, AGE_LABEL, ageBlocker, AGES, nextAge, reached, type Age } from '../core/ages';
 import type { Amenity } from '../core/amenity';
 import type { Command } from '../core/commands';
 import type { Employee } from '../core/employee';
@@ -12,12 +13,17 @@ import {
   averageMood,
   canLaunchMvp,
   chargesPerSec,
+  clientPrice,
   effectiveRevenuePerPayment,
   expandBlocker,
+  financeCut,
   findSpot,
   fireBlocker,
   floorsOwned,
+  fundingBlocker,
+  fundingOffer,
   hrCoverage,
+  investorsShare,
   isBrandDecaying,
   isOccupied,
   measureBlocker,
@@ -31,6 +37,7 @@ import {
   promotionBlocker,
   raiseBlocker,
   raiseCost,
+  recruitBlocker,
   recruits,
   revenuePerSec,
   runningCostPerSec,
@@ -47,9 +54,10 @@ import {
 import { loadLevel, saveLevel } from '../save';
 import { ENGINES, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from '../core/types';
 import type { Zone } from '../core/zone';
+import { agePriceHtml, ageUnlocks, emblemHtml, FUNDING_LABEL } from './ageText';
 import { AMENITY_LABEL, amenityEffect } from './amenityText';
 import { ATTACK_LABEL, attackOutcome, attackRisk, MEASURE_LABEL, protectionAdvice } from './attackText';
-import { formatStay, money, percent, plural } from './format';
+import { formatStay, money, percent, plural, price } from './format';
 import { INCIDENT_LABEL, incidentForecast, incidentOutcome } from './incidentText';
 import { LEVEL_LABEL, LEVEL_STYLE, LEVELS } from './levelText';
 import { PersonCard, type PersonAction } from './PersonCard';
@@ -64,6 +72,7 @@ const POLE: Record<ZoneType, { label: string; css: string }> = {
   marketing: { label: 'Marketing', css: 'zone-mkt' },
   sales: { label: 'Sales', css: 'zone-sales' },
   hr: { label: 'RH', css: 'zone-hr' },
+  finance: { label: 'Finance', css: 'zone-fin' },
 };
 
 /**
@@ -83,11 +92,17 @@ export class Hud {
   private floorsEl: HTMLElement;
   private shownFloors = '';
   private overlayEl: HTMLElement;
+  /** Pastille de l'âge du joueur : elle ouvre le menu des âges. */
+  private ageEl: HTMLButtonElement;
+  private shownAge = '';
+  /** Âges déjà annoncés, ou null tant que la partie n'est pas affichée. */
+  private agesSeen: { player: Age; rival: Age } | null = null;
 
   private btnMvp!: HTMLButtonElement;
   private btnExpand!: HTMLButtonElement;
   private btnTeam!: HTMLButtonElement;
   private btnProtect!: HTMLButtonElement;
+  private btnFund!: HTMLButtonElement;
   private btnRotate!: HTMLButtonElement;
 
   /** Poste de l'employé sélectionné, cible du bouton « Pivoter ». */
@@ -98,6 +113,8 @@ export class Hud {
   private locked = false;
 
   private flashMsg = '';
+  /** Une nouvelle à savoir, et non un ordre refusé. */
+  private flashIsNews = false;
   private flashUntil = 0;
   /** Départs déjà annoncés au joueur. */
   private departuresSeen = 0;
@@ -130,6 +147,9 @@ export class Hud {
     this.attackEl.id = 'hud-attack';
     this.incidentEl.insertAdjacentElement('afterend', this.attackEl);
 
+    this.ageEl = document.getElementById('label-player') as HTMLButtonElement;
+    this.ageEl.addEventListener('click', () => this.openAges());
+
     this.floorsEl = document.createElement('div');
     this.floorsEl.id = 'floors';
     document.getElementById('side-labels')!.insertAdjacentElement('afterend', this.floorsEl);
@@ -148,6 +168,7 @@ export class Hud {
       ${this.stat('MORAL', 'v-morale')}
       ${this.stat('BURN /s', 'v-burn')}
       ${this.stat('REVENU /s', 'v-rev')}
+      ${this.stat('INVESTISSEURS', 'v-investors')}
       ${this.stat('SURVIE', 'v-time')}
       ${this.stat(`COURSE → ${win}`, 'v-race')}
     `;
@@ -155,6 +176,7 @@ export class Hud {
     controls.innerHTML = `
       <button id="btn-mvp"></button>
       <button id="btn-expand"></button>
+      <button id="btn-fund"></button>
       <button id="btn-team"></button>
       <button id="btn-protect"></button>
       <button id="btn-rotate">Pivoter</button>
@@ -167,6 +189,8 @@ export class Hud {
     this.btnProtect = document.getElementById('btn-protect') as HTMLButtonElement;
     this.btnProtect.title = 'Où le concurrent peut vous atteindre, et comment vous protéger.';
 
+    this.btnFund = document.getElementById('btn-fund') as HTMLButtonElement;
+    this.btnFund.addEventListener('click', () => this.openFunding());
     this.btnMvp.addEventListener('click', () => (this.lastState?.flags.mvpLaunched ? this.openUpgrades() : this.openMvpModal()));
     this.btnProtect.addEventListener('click', () => this.openProtections());
     this.btnRotate = document.getElementById('btn-rotate') as HTMLButtonElement;
@@ -182,8 +206,9 @@ export class Hud {
     return `<div class="stat"><span class="label">${label}</span><span class="value" id="${id}">–</span></div>`;
   }
 
-  flash(message: string, durationMs = 2500): void {
+  flash(message: string, durationMs = 2500, news = false): void {
     this.flashMsg = message;
+    this.flashIsNews = news;
     this.flashUntil = performance.now() + durationMs;
   }
 
@@ -223,6 +248,7 @@ export class Hud {
       </div>
     `;
     const begin = (level: RivalLevel | null): void => {
+      this.agesSeen = null;
       if (level) saveLevel(level);
       this.locked = false;
       this.closeOverlay();
@@ -296,6 +322,11 @@ export class Hud {
         return 'Signe des CLIENTS, une fois le MVP lancé.';
       case 'hr':
         return `Un poste suit ${hr.recruitsPerDesk} recrues : leur moral s’use ${1 / (1 - hr.moodLossCut)} fois moins vite. Les RH remplacent aussi les départs, préparent les BSPCE, et permettent d’augmenter, de promouvoir ou de licencier.<br>Équipe suivie : ${percent(hrCoverage(s, this.balance))}`;
+      case 'finance': {
+        const { shareCut, chargesCut, auditCut } = this.balance.zones.finance;
+        const cut = (on: 'shareCut' | 'chargesCut' | 'auditCut'): string => percent(financeCut(s, on, this.balance));
+        return `Permet de lever des fonds. Chaque poste allège la part des investisseurs (−${percent(shareCut.perDesk)}), les charges (−${percent(chargesCut.perDesk)}) et les contrôles fiscaux (−${percent(auditCut.perDesk)}).<br>En ce moment : −${cut('shareCut')}, −${cut('chargesCut')} et −${cut('auditCut')}`;
+      }
       case 'common':
         return 'À meubler pour toute l’équipe. Pas de bureau ici.';
     }
@@ -307,10 +338,10 @@ export class Hud {
     const types = (Object.keys(b.amenities) as AmenityType[]).filter((t) => suits(t, area, b));
     const poleLabel = area === 'common' ? '' : POLE[area].label;
     const button = (type: AmenityType): string => {
-      const { cost, size } = b.amenities[type];
+      const { age, cost, size } = b.amenities[type];
       const blocker = amenityBlocker(s, type, pos, b);
       const affordable = s.resources.cash >= cost;
-      const note = blocker && affordable ? blocker : amenityEffect(type, poleLabel, b);
+      const note = ageBlocker(s, age) ?? (blocker && affordable ? blocker : amenityEffect(type, poleLabel, b));
       return `<button data-amenity="${type}" ${blocker ? 'disabled' : ''}>
         <strong>${AMENITY_LABEL[type]}</strong><small>${note}</small>
         <small>${cost} $ · ${size[0] * size[1] > 1 ? `${size.join(' × ')} cases` : '1 case'}</small>
@@ -354,42 +385,26 @@ export class Hud {
   /** Poste vide : recruter, le pivoter ou le retirer. */
   openRecruitMenu(zone: Zone): void {
     const s = this.lastState;
-    if (this.locked) return;
+    if (this.locked || !s) return;
     const b = this.balance;
-    const popFull = s ? population(s) >= s.office.space : false;
-    const cash = s?.resources.cash ?? 0;
-    const brand = s?.resources.brand ?? 0;
-
-    const p = b.profiles;
-
-    const stagiaireCantAfford = cash < p.stagiaire.cashCost;
-    const managerCantAfford = cash < p.manager.cashCost;
-    const headOfCantAfford = cash < p.headOf.cashCost || brand < p.headOf.brandCost;
+    const output: Record<EmployeeProfile, string> = { stagiaire: 'Demi-production', manager: 'Production nominale', headOf: 'Double production' };
+    const profiles = (Object.keys(b.profiles) as EmployeeProfile[]).map((profile) => {
+      const { age, cashCost, brandCost, productionMultiplier, staySec } = b.profiles[profile];
+      const note = ageBlocker(s, age) ?? `${output[profile]} · reste ~${formatStay(staySec)}`;
+      return `<button class="profile-${profile.toLowerCase()}" data-profile="${profile}" ${recruitBlocker(s, profile, b) ? 'disabled' : ''}>
+        <strong>${this.profileLabel(profile)}</strong> <span class="profile-mult">×${productionMultiplier.toFixed(1)}</span>
+        <br><small>${note}</small>
+        <span class="cost">${cashCost} $${brandCost > 0 ? ` + ${brandCost} ◆` : ''}</span>
+      </button>`;
+    });
 
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>${POLE[zone.type].label} · Recruter</h2>
         <p>Poste vide — plus le niveau est élevé, plus la recrue reste longtemps :</p>
         <div class="options">
-          <button class="profile-stagiaire" data-profile="stagiaire"
-            ${popFull || stagiaireCantAfford ? 'disabled' : ''}>
-            <strong>Stagiaire</strong> <span class="profile-mult">×0.5</span>
-            <br><small>Demi-production · reste ~${formatStay(p.stagiaire.staySec)}</small>
-            <span class="cost">${p.stagiaire.cashCost} $</span>
-          </button>
-          <button class="profile-manager" data-profile="manager"
-            ${popFull || managerCantAfford ? 'disabled' : ''}>
-            <strong>Manager</strong> <span class="profile-mult">×1.0</span>
-            <br><small>Production nominale · reste ~${formatStay(p.manager.staySec)}</small>
-            <span class="cost">${p.manager.cashCost} $</span>
-          </button>
-          <button class="profile-headof" data-profile="headOf"
-            ${popFull || headOfCantAfford ? 'disabled' : ''}>
-            <strong>Head of</strong> <span class="profile-mult">×2.0</span>
-            <br><small>Double production · reste ~${formatStay(p.headOf.staySec)}</small>
-            <span class="cost">${p.headOf.cashCost} $ + ${p.headOf.brandCost} ◆</span>
-          </button>
-          ${popFull ? '<p class="warn-inline">Plus de place dans les locaux</p>' : ''}
+          ${profiles.join('')}
+          ${population(s) >= s.office.space ? '<p class="warn-inline">Plus de place dans les locaux</p>' : ''}
           <button id="zone-rotate">Pivoter le bureau</button>
           <button id="zone-remove">Retirer le bureau (libère la case, sans remboursement)</button>
           <button id="zone-cancel">Annuler</button>
@@ -422,7 +437,7 @@ export class Hud {
     const b = this.balance;
     const next = s && nextFloor(s, b);
     if (this.locked || !next) return;
-    const css: Record<string, string> = { S: 'sales', M: 'mkt', E: 'eng', R: 'hr', C: 'common' };
+    const css: Record<string, string> = { S: 'sales', M: 'mkt', E: 'eng', R: 'hr', F: 'fin', C: 'common' };
     const { plans } = b.offices.office;
     const options = ENGINES.map((engine) => {
       const cells = plans[engine].flatMap((line) => [...line].map((letter) => `<i class="p-${css[letter]}"></i>`)).join('');
@@ -454,20 +469,22 @@ export class Hud {
     if (this.locked || !s) return;
     const { upgrades } = this.balance.product;
     const cost = versionCost(s, this.balance);
+    const notYet = ageBlocker(s, this.balance.product.versions.age);
     const level = s.flags.mvpUpgradeLevel;
     const tiers = upgrades.map((u, i) => {
-      const status = i < level ? 'Acquis ✓' : i === level ? 'Acheter' : 'Verrouillé';
-      return `<button class="zone-eng" data-tier="${i}" ${i !== level || s.resources.tech < u.techCost ? 'disabled' : ''}>
+      const locked = ageBlocker(s, u.age);
+      const status = i < level ? 'Acquis ✓' : locked ?? (i === level ? 'Acheter' : 'Verrouillé');
+      return `<button class="zone-eng" data-tier="${i}" ${i !== level || locked || s.resources.tech < u.techCost ? 'disabled' : ''}>
         Palier ${i + 1} : ${status} <span class="cost">${u.techCost} TECH · +${u.revenuePerPaymentBonus} $/versement</span>
       </button>`;
     });
     this.overlayEl.innerHTML = `
       <div class="modal">
         <h2>Améliorer le produit</h2>
-        <p>Chaque client verse ${money(effectiveRevenuePerPayment(s, this.balance))}, toutes les ${this.balance.revenue.billingCycleSec} s.</p>
+        <p>Chaque client paie ${price(clientPrice(s, this.balance))}, toutes les ${this.balance.revenue.billingCycleSec} s${investorsShare(s) > 0 ? `, dont ${price(effectiveRevenuePerPayment(s, this.balance))} pour vous` : ''}.</p>
         <div class="options">
-          <button id="release" class="zone-eng" ${s.resources.tech < cost ? 'disabled' : ''}>
-            Sortir la version ${s.flags.versions + 2} <span class="cost">${cost} TECH</span>
+          <button id="release" class="zone-eng" ${notYet || s.resources.tech < cost ? 'disabled' : ''}>
+            Sortir la version ${s.flags.versions + 2} <span class="cost">${notYet ?? `${cost} TECH`}</span>
           </button>
           ${tiers.join('')}
           <button id="upgrades-close">Fermer</button>
@@ -538,14 +555,14 @@ export class Hud {
     const b = this.balance;
     const rows = this.rivalAttacks.map((type) => {
       const shield = shieldOf(s, type, b);
-      const { cash, tech } = b.rivalry.measures[type];
+      const { age, cash, tech } = b.rivalry.measures[type];
       const owned = s.measures.includes(type);
-      const price = owned ? '✓' : tech > 0 ? `${tech} TECH` : money(cash);
+      const terms = owned ? '✓' : ageBlocker(s, age) ?? (tech > 0 ? `${tech} TECH` : money(cash));
       return `<li>
         <strong>${ATTACK_LABEL[type]}</strong><b>${percent(shield)}</b>
         <div class="gauge"><div style="width:${shield * 100}%"></div></div>
         <p>${attackRisk(type, b)}<br><em>${protectionAdvice(type, s, b)}</em></p>
-        <button data-against="${type}" ${s.paused || measureBlocker(s, type, b) ? 'disabled' : ''} class="${owned ? 'owned' : ''}">${MEASURE_LABEL[type]}<span class="cost">${price}</span></button>
+        <button data-against="${type}" ${s.paused || measureBlocker(s, type, b) ? 'disabled' : ''} class="${owned ? 'owned' : ''}">${MEASURE_LABEL[type]}<span class="cost">${terms}</span></button>
       </li>`;
     });
     this.overlayEl.innerHTML = `
@@ -620,6 +637,11 @@ export class Hud {
     burnEl.textContent = `${burn.toFixed(0)} $`;
     burnEl.title = `Dont ${chargesPerSec(s, b)} $/s de charges pour les étages`;
     this.value('v-rev').textContent = `${rev.toFixed(1)} $`;
+    const share = investorsShare(s);
+    const investorsEl = this.value('v-investors');
+    investorsEl.textContent = percent(share);
+    investorsEl.title = 'Leur part de ce que paie chaque client';
+    investorsEl.parentElement!.hidden = share === 0;
     this.value('v-time').textContent = this.formatTime(s.elapsedSec);
 
     // Course — score des deux parties.
@@ -628,6 +650,7 @@ export class Hud {
     raceEl.textContent = `VOUS ${s.clients.length} · LUI ${rival.clients.length}`;
     raceEl.className = `value ${lead > 0 ? 'good' : lead < 0 ? 'bad' : ''}`;
     this.value('rival-level').textContent = LEVEL_LABEL[race.level];
+    this.syncAges(race);
     this.syncIncident(race);
     this.syncAttack(race);
     this.syncFloors(s, floor);
@@ -650,8 +673,10 @@ export class Hud {
 
     const upgrade = b.product.upgrades[s.flags.mvpUpgradeLevel];
     if (s.flags.mvpLaunched) {
-      const cheapest = Math.min(versionCost(s, b), upgrade?.techCost ?? Infinity);
-      this.btnMvp.innerHTML = `Améliorer le produit <span class="cost">dès ${cheapest} TECH</span>`;
+      const open = (age: Age, cost: number): number => (reached(s, age) ? cost : Infinity);
+      const cheapest = Math.min(open(b.product.versions.age, versionCost(s, b)), upgrade ? open(upgrade.age, upgrade.techCost) : Infinity);
+      const terms = cheapest === Infinity ? 'au prochain âge' : `dès ${cheapest} TECH`;
+      this.btnMvp.innerHTML = `Améliorer le produit <span class="cost">${terms}</span>`;
       this.btnMvp.disabled = blocked;
     } else {
       this.btnMvp.innerHTML = 'Lancer le MVP';
@@ -662,8 +687,8 @@ export class Hud {
     if (next) {
       const garage = floorsOwned(s) === 0;
       const name = garage ? 'Immeuble' : `Étage ${floorsOwned(s) + 1}`;
-      const price = `${money(next.cash)} + ${next.chargesPerSec} $/s`;
-      const terms = s.clients.length < next.clients ? `dès ${plural(next.clients, 'client')}` : price;
+      const allowed = floorsOwned(s) < b.ages[s.age].floors;
+      const terms = allowed ? `${money(next.cash)} + ${next.chargesPerSec} $/s` : expandBlocker(s, b);
       this.btnExpand.innerHTML = `${name} <span class="cost">${terms}</span>`;
       this.btnExpand.title = `${garage ? 'Emménager au premier étage' : 'Acheter un étage de plus'} : ${money(next.cash)}, puis ${next.chargesPerSec} $/s de charges.`;
       this.btnExpand.disabled = blocked || expandBlocker(s, b) !== null;
@@ -673,13 +698,18 @@ export class Hud {
       this.btnExpand.disabled = true;
     }
 
+    const offer = fundingOffer(s, b);
+    const closed = fundingBlocker(s, b);
+    this.btnFund.innerHTML = `Lever des fonds <span class="cost">${offer ? `${FUNDING_LABEL[s.age]} · ${money(offer.cash)}` : closed}</span>`;
+    this.btnFund.disabled = blocked || !offer;
+
     // Statut : pause > message flash > rien.
     if (s.paused && !s.gameOver) {
       this.statusEl.textContent = '⏸ PAUSE — observation seule (ESPACE pour reprendre)';
       this.statusEl.style.color = 'var(--accent)';
     } else if (performance.now() < this.flashUntil) {
-      this.statusEl.textContent = `⚠ ${this.flashMsg}`;
-      this.statusEl.style.color = 'var(--bad)';
+      this.statusEl.textContent = `${this.flashIsNews ? '' : '⚠ '}${this.flashMsg}`;
+      this.statusEl.style.color = this.flashIsNews ? 'var(--warn)' : 'var(--bad)';
     } else if (s.clients.length > 0) {
       const nextPay = Math.ceil(secondsToNextPayment(s, b));
       const salaryTotal = s.employees.reduce((sum, e) => sum + e.salaryPerSec, 0) * b.payroll.cycleSec;
@@ -701,6 +731,98 @@ export class Hud {
     }
 
     if (s.gameOver && !this.locked) this.showGameOver(s);
+  }
+
+  /** La pastille d'âge du joueur, celle du concurrent, et l'annonce de tout changement. */
+  private syncAges({ player: s, rival }: Race): void {
+    const next = nextAge(s);
+    const ready = next !== null && advanceBlocker(s, this.balance) === null;
+    const goal = next ? agePriceHtml(this.balance.ages[next], s.resources) : 'Dernier âge';
+    const html = `${emblemHtml(s.age)}<span><strong>${AGE_LABEL[s.age]}</strong><small>${ready ? `Passer à l’${AGE_LABEL[next]}` : goal}</small></span>`;
+    if (html !== this.shownAge) this.ageEl.innerHTML = this.shownAge = html;
+    this.ageEl.classList.toggle('ready', ready);
+    this.value('rival-age').textContent = AGE_LABEL[rival.age];
+
+    const seen = this.agesSeen;
+    this.agesSeen = { player: s.age, rival: rival.age };
+    if (seen && seen.rival !== rival.age) this.flash(`Le concurrent entre dans l’${AGE_LABEL[rival.age]}`, 6000, true);
+    if (seen && seen.player !== s.age) this.celebrate(s.age);
+  }
+
+  /** Annonce un nouvel âge au milieu du plateau, sans arrêter le jeu. */
+  private celebrate(age: Age): void {
+    const banner = document.createElement('div');
+    banner.id = 'new-age';
+    banner.innerHTML = `${emblemHtml(age)}<strong>${AGE_LABEL[age]}</strong>`;
+    banner.addEventListener('animationend', (e) => e.target === banner && banner.remove());
+    document.getElementById('new-age')?.remove();
+    this.overlayEl.insertAdjacentElement('afterend', banner);
+  }
+
+  /** Les quatre âges, ce que chacun ouvre, et le passage au suivant. */
+  openAges(): void {
+    const s = this.lastState;
+    if (this.locked || !s) return;
+    const b = this.balance;
+    const next = nextAge(s);
+    const cards = AGES.map((age) => {
+      const status = age === s.age ? 'Vous y êtes' : reached(s, age) ? 'Passé' : agePriceHtml(b.ages[age], s.resources);
+      return `<li class="${age === s.age ? 'current' : reached(s, age) ? '' : 'ahead'}">
+        ${emblemHtml(age)}<strong>${AGE_LABEL[age]}</strong><p class="status">${status}</p>
+        <ul>${ageUnlocks(age, b).map((x) => `<li>${x}</li>`).join('')}</ul>
+      </li>`;
+    });
+    const go = next
+      ? `<button id="advance" class="picked" ${s.paused || advanceBlocker(s, b) ? 'disabled' : ''}>Passer à l’${AGE_LABEL[next]}<span class="cost">${agePriceHtml(b.ages[next], s.resources)}</span></button>`
+      : '';
+    this.overlayEl.innerHTML = `
+      <div class="modal wide">
+        <h2>Les quatre âges</h2>
+        <ol class="ages">${cards.join('')}</ol>
+        ${fundingOffer(s, b) && next ? `<p>La levée ${FUNDING_LABEL[s.age]} n’existe que pendant l’${AGE_LABEL[s.age]}.</p>` : ''}
+        <div class="options">${go}<button id="ages-close">Fermer</button></div>
+      </div>
+    `;
+    document.getElementById('advance')?.addEventListener('click', () => {
+      this.dispatch({ kind: 'advanceAge' });
+      this.closeOverlay();
+    });
+    document.getElementById('ages-close')?.addEventListener('click', () => this.closeOverlay());
+    this.overlayEl.classList.add('active');
+  }
+
+  /** Levée de fonds de l'âge en cours : ce qu'on reçoit, et ce que chaque client rapportera ensuite. */
+  openFunding(): void {
+    const s = this.lastState;
+    const b = this.balance;
+    const offer = s && fundingOffer(s, b);
+    if (this.locked || !offer) return;
+    const blocker = fundingBlocker(s, b);
+    const now = effectiveRevenuePerPayment(s, b);
+    const after = clientPrice(s, b) * (1 - investorsShare(s) - offer.share);
+    const past = s.rounds.map((r) => `<li>${FUNDING_LABEL[r.age]} : ${money(r.cash)} reçus, ${percent(r.share)} par client</li>`);
+    this.overlayEl.innerHTML = `
+      <div class="modal">
+        <h2>Lever des fonds : ${FUNDING_LABEL[s.age]}</h2>
+        <dl class="deal">
+          <dt>Vous recevez</dt><dd class="good">+${money(offer.cash)}</dd>
+          <dt>Les investisseurs prennent</dt><dd class="bad">${percent(offer.share)} de ce que paie chaque client</dd>
+          ${s.flags.mvpLaunched ? `<dt>Un client vous rapporte</dt><dd>${price(now)} → ${price(after)} par versement</dd>` : ''}
+        </dl>
+        <p>Pour tous vos clients, jusqu’à la fin de la partie. La ${FUNDING_LABEL[s.age]} n’existe que pendant l’${AGE_LABEL[s.age]}.</p>
+        ${past.length > 0 ? `<h3>Déjà levé</h3><ul class="past">${past.join('')}</ul>` : ''}
+        <div class="options">
+          <button id="fund-sign" class="zone-fin" ${s.paused || blocker ? 'disabled' : ''}>Signer<span class="cost">${blocker ?? ''}</span></button>
+          <button id="fund-close">Fermer</button>
+        </div>
+      </div>
+    `;
+    document.getElementById('fund-sign')?.addEventListener('click', () => {
+      this.dispatch({ kind: 'raiseFunds' });
+      this.closeOverlay();
+    });
+    document.getElementById('fund-close')?.addEventListener('click', () => this.closeOverlay());
+    this.overlayEl.classList.add('active');
   }
 
   /** Fiche d'une recrue : qui elle est, et ce que les RH peuvent faire pour elle. */

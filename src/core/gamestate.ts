@@ -1,4 +1,5 @@
 import type { Balance } from '../config/balance';
+import type { Age, Round } from './ages';
 import type { Amenity } from './amenity';
 import type { Client } from './client';
 import { createEmployee, type Employee } from './employee';
@@ -38,6 +39,10 @@ export interface Departure {
  * à Phaser ni aux pixels. Le rendu lit cet état ; les commandes le mutent.
  */
 export interface GameState {
+  /** Âge atteint : il décide de ce qu'on peut acheter (voir ages.ts). */
+  age: Age;
+  /** Levées de fonds conclues : leurs parts s'ajoutent, pour toujours. */
+  rounds: Round[];
   office: Office;
   zones: Zone[];
   amenities: Amenity[];
@@ -87,6 +92,8 @@ export function createInitialState(balance: Balance): GameState {
   }
 
   return {
+    age: 'garage',
+    rounds: [],
     office,
     zones: [],
     amenities: [],

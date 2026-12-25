@@ -17,6 +17,23 @@ export const BALANCE = {
     fixedStepMs: 100,
   },
 
+  /**
+   * Les quatre âges. On passe au suivant en payant `cash`, `tech` et `brand`, comme dans Age of
+   * Empires. Chaque âge ouvre :
+   * - `floors`  : étages de l'immeuble qu'on peut posséder en tout (0 = le garage seulement) ;
+   * - `funding` : sa levée de fonds, une seule fois et seulement pendant cet âge. `cash` arrive
+   *               d'un coup, et `share` de ce que paie chaque client part chez les investisseurs,
+   *               jusqu'à la fin. Il faut un pôle Finance, qui négocie cette part ;
+   * - tout ce qui porte son nom dans un champ `age` ci-dessous : profils, aménagements, paliers du
+   *   produit, coups bas et leur parade.
+   */
+  ages: {
+    garage: { cash: 0, tech: 0, brand: 0, floors: 0, funding: null },
+    startup: { cash: 1500, tech: 30, brand: 8, floors: 2, funding: { cash: 10000, share: 0.15 } },
+    scaleup: { cash: 6000, tech: 120, brand: 20, floors: 3, funding: { cash: 40000, share: 0.15 } },
+    corpo: { cash: 25000, tech: 250, brand: 40, floors: 5, funding: { cash: 120000, share: 0.2 } },
+  },
+
   /** Ressources de départ et économie globale. */
   resources: {
     /** CASH au démarrage. Game over si CASH <= 0 ("Faillite"). */
@@ -61,6 +78,7 @@ export const BALANCE = {
    */
   profiles: {
     stagiaire: {
+      age: 'garage',
       cashCost: 150,
       brandCost: 0,
       salaryPerSec: 0,
@@ -70,6 +88,7 @@ export const BALANCE = {
       staySec: 450,
     },
     manager: {
+      age: 'garage',
       cashCost: 400,
       brandCost: 0,
       salaryPerSec: 0,
@@ -78,6 +97,7 @@ export const BALANCE = {
       staySec: 1200,
     },
     headOf: {
+      age: 'scaleup',
       cashCost: 900,
       /** Coût additionnel en BRAND (réputation nécessaire pour attirer le talent). */
       brandCost: 15,
@@ -118,18 +138,19 @@ export const BALANCE = {
    *                  'company' = tous les étages ;
    * - `unique`     : un seul exemplaire là où il a un effet, sinon autant qu'on veut,
    *                  dans la limite des cases libres ;
-   * - `cashPerSec` : coût de fonctionnement, en continu dès la mise en service.
+   * - `cashPerSec` : coût de fonctionnement, en continu dès la mise en service ;
+   * - `age`        : l'âge à partir duquel on peut l'installer.
    */
   amenities: {
-    coffee: { cost: 200, cashPerSec: 0, size: [1, 1], mood: 0.4, output: 0, reach: 'floor', unique: true },
-    arcade: { cost: 300, cashPerSec: 0, size: [1, 1], mood: 0.5, output: 0, reach: 'floor', unique: true },
-    pingPong: { cost: 350, cashPerSec: 0, size: [1, 2], mood: 0.7, output: 0, reach: 'floor', unique: true },
-    lounge: { cost: 500, cashPerSec: 0, size: [2, 2], mood: 1, output: 0, reach: 'floor', unique: true },
-    kitchen: { cost: 700, cashPerSec: 0, size: [2, 2], mood: 1.3, output: 0, reach: 'floor', unique: true },
-    phoneBox: { cost: 400, cashPerSec: 0, size: [1, 1], mood: 0, output: 0.1, reach: 'pole', unique: true },
-    meetingRoom: { cost: 900, cashPerSec: 0, size: [1, 2], mood: 0, output: 0.2, reach: 'pole', unique: true },
-    amphi: { cost: 2500, cashPerSec: 0, size: [2, 3], mood: 0, output: 0.25, reach: 'company', unique: true },
-    servers: { cost: 400, cashPerSec: 1, size: [1, 1], mood: 0, output: 0.5, reach: 'engineering', unique: false },
+    coffee: { age: 'garage', cost: 200, cashPerSec: 0, size: [1, 1], mood: 0.4, output: 0, reach: 'floor', unique: true },
+    arcade: { age: 'garage', cost: 300, cashPerSec: 0, size: [1, 1], mood: 0.5, output: 0, reach: 'floor', unique: true },
+    pingPong: { age: 'startup', cost: 350, cashPerSec: 0, size: [1, 2], mood: 0.7, output: 0, reach: 'floor', unique: true },
+    lounge: { age: 'startup', cost: 500, cashPerSec: 0, size: [2, 2], mood: 1, output: 0, reach: 'floor', unique: true },
+    kitchen: { age: 'scaleup', cost: 700, cashPerSec: 0, size: [2, 2], mood: 1.3, output: 0, reach: 'floor', unique: true },
+    phoneBox: { age: 'startup', cost: 400, cashPerSec: 0, size: [1, 1], mood: 0, output: 0.1, reach: 'pole', unique: true },
+    meetingRoom: { age: 'scaleup', cost: 900, cashPerSec: 0, size: [1, 2], mood: 0, output: 0.2, reach: 'pole', unique: true },
+    amphi: { age: 'corpo', cost: 2500, cashPerSec: 0, size: [2, 3], mood: 0, output: 0.25, reach: 'company', unique: true },
+    servers: { age: 'startup', cost: 400, cashPerSec: 1, size: [1, 1], mood: 0, output: 0.5, reach: 'engineering', unique: false },
   },
   /** Durée des travaux d'un aménagement, en secondes. */
   amenityBuildTimeSec: 20,
@@ -183,6 +204,18 @@ export const BALANCE = {
       /** Temps de travail d'un poste RH entre deux promotions. */
       promotionEverySec: 120,
     },
+    /** Finance : elle permet de lever des fonds (`ages.*.funding`) et tient les comptes. Chaque effet
+     *  est donné par poste tenu par un Manager, jusqu'à un maximum. */
+    finance: {
+      buildCost: 350,
+      buildTimeSec: 35,
+      /** Baisse de la part demandée par les investisseurs. */
+      shareCut: { perDesk: 0.1, max: 0.5 },
+      /** Baisse des charges des étages. */
+      chargesCut: { perDesk: 0.05, max: 0.4 },
+      /** Baisse de ce que prend un contrôle fiscal. */
+      auditCut: { perDesk: 0.25, max: 1 },
+    },
   },
 
   /** Options de lancement du MVP (choix exclusif, irréversible). */
@@ -203,13 +236,14 @@ export const BALANCE = {
      * que paie chaque client à chaque versement. Ils s'achètent dans l'ordre, MVP lancé.
      */
     upgrades: [
-      { techCost: 80, revenuePerPaymentBonus: 2 },
-      { techCost: 150, revenuePerPaymentBonus: 5 },
-      { techCost: 250, revenuePerPaymentBonus: 10 },
+      { age: 'garage', techCost: 80, revenuePerPaymentBonus: 2 },
+      { age: 'startup', techCost: 150, revenuePerPaymentBonus: 5 },
+      { age: 'scaleup', techCost: 250, revenuePerPaymentBonus: 10 },
+      { age: 'corpo', techCost: 400, revenuePerPaymentBonus: 15 },
     ],
     /** Nouvelles versions, sans limite : chacune fait venir des clients toute seule, pour
      *  toujours, et coûte `techCostStep` de plus que la précédente. */
-    versions: { techCost: 160, techCostStep: 45, clientsPerSec: 0.12 },
+    versions: { age: 'startup', techCost: 160, techCostStep: 45, clientsPerSec: 0.12 },
   },
 
   /** Réputation (BRAND). */
@@ -224,7 +258,7 @@ export const BALANCE = {
    *
    * `plans` : une chaîne par rangée, une lettre par case. Chaque case appartient
    * à un pôle et ne reçoit que des postes de ce pôle.
-   *   E = Engineering, M = Marketing, S = Sales, R = RH, C = espace commun, à meubler
+   *   E = Engineering, M = Marketing, S = Sales, R = RH, F = Finance, C = espace commun, à meubler
    * Les zones se touchent, sans allée, et chacune forme un rectangle.
    * Les tapis sont des images pré-rendues : après une modification, relancer
    * `tools/art/render.py room carpet` (il lit ces plans).
@@ -241,18 +275,16 @@ export const BALANCE = {
      */
     office: {
       plans: {
-        sales: ['SSSSS', 'SSSSS', 'CCCCC', 'CCCCC', 'EEMMR', 'EEMMR'],
-        marketing: ['MMMMM', 'MMMMM', 'CCCCC', 'CCCCC', 'EESSR', 'EESSR'],
-        engineering: ['EEEEE', 'EEEEE', 'CCCCC', 'CCCCC', 'SSMMR', 'SSMMR'],
+        sales: ['SSSSS', 'SSSSS', 'CCCCF', 'CCCCF', 'EEMMR', 'EEMMR'],
+        marketing: ['MMMMM', 'MMMMM', 'CCCCF', 'CCCCF', 'EESSR', 'EESSR'],
+        engineering: ['EEEEE', 'EEEEE', 'CCCCF', 'CCCCF', 'SSMMR', 'SSMMR'],
       },
-      /** Clients actifs à avoir pour quitter le garage. */
-      clientsToMoveIn: 3,
       floors: [
-        { cash: 4000, chargesPerSec: 3 },
+        { cash: 2500, chargesPerSec: 3 },
         { cash: 8000, chargesPerSec: 9 },
-        { cash: 25000, chargesPerSec: 22 },
-        { cash: 60000, chargesPerSec: 38 },
-        { cash: 100000, chargesPerSec: 56 },
+        { cash: 20000, chargesPerSec: 22 },
+        { cash: 45000, chargesPerSec: 38 },
+        { cash: 80000, chargesPerSec: 56 },
       ],
     },
   },
@@ -296,15 +328,16 @@ export const BALANCE = {
     price: { revenueSec: 10, minCash: 300 },
     /** Coup illégal déjoué (protection à 100 %) : part de son CASH que son auteur paie en amende. */
     fineShare: 0.1,
-    /** Mesures achetées une fois pour toutes, et la part du coup que chacune arrête. */
+    /** Mesures achetées une fois pour toutes, et la part du coup que chacune arrête. `age` : celui où
+     *  l'on peut acheter la mesure, et où un concurrent peut porter le coup. */
     measureShield: 0.7,
     measures: {
-      poach: { cash: 1800, tech: 0 },
-      brandBid: { cash: 1000, tech: 0 },
-      lawsuit: { cash: 0, tech: 100 },
-      smear: { cash: 1400, tech: 0 },
-      fakeDemos: { cash: 0, tech: 70 },
-      hack: { cash: 0, tech: 140 },
+      poach: { age: 'startup', cash: 1800, tech: 0 },
+      brandBid: { age: 'startup', cash: 1000, tech: 0 },
+      lawsuit: { age: 'scaleup', cash: 0, tech: 100 },
+      smear: { age: 'scaleup', cash: 1400, tech: 0 },
+      fakeDemos: { age: 'startup', cash: 0, tech: 70 },
+      hack: { age: 'scaleup', cash: 0, tech: 140 },
     },
     attacks: {
       /** Débauchage : part de l'équipe approchée, parmi les recrues sous cette humeur. Elles
@@ -344,6 +377,8 @@ export const BALANCE = {
      * - `recruits`            : profil embauché d'ordinaire ;
      * - `headOfs`             : prend des Head of dans son pôle principal dès que sa BRAND suffit ;
      * - `hr`                  : postes RH visés en tout au garage, puis avec 1, 2... étages ;
+     * - `finance`             : postes Finance visés, de la même façon ;
+     * - `rounds`              : levées de fonds qu'il s'autorise en tout, dès qu'il le peut ;
      * - `promotes`            : fait promouvoir ses équipes par les RH dès qu'il le peut ;
      * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
      * - `teamBuildingBelow`   : humeur moyenne sous laquelle il offre un team building
@@ -362,6 +397,8 @@ export const BALANCE = {
         recruits: 'manager',
         headOfs: false,
         hr: [0],
+        finance: [0],
+        rounds: 0,
         promotes: false,
         upgrades: 2,
         teamBuildingBelow: 1.5,
@@ -377,8 +414,10 @@ export const BALANCE = {
         recruits: 'manager',
         headOfs: false,
         hr: [0],
+        finance: [0, 0, 1],
+        rounds: 1,
         promotes: false,
-        upgrades: 2,
+        upgrades: 3,
         teamBuildingBelow: 2,
         amenities: [],
         attacks: ['brandBid', 'poach'],
@@ -392,8 +431,10 @@ export const BALANCE = {
         recruits: 'manager',
         headOfs: false,
         hr: [0, 0, 1],
+        finance: [0, 1],
+        rounds: 2,
         promotes: true,
-        upgrades: 3,
+        upgrades: 4,
         teamBuildingBelow: 2.5,
         amenities: ['pingPong'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos'],
@@ -407,8 +448,10 @@ export const BALANCE = {
         recruits: 'manager',
         headOfs: false,
         hr: [0, 0, 1, 2],
+        finance: [0, 1, 1, 2],
+        rounds: 3,
         promotes: true,
-        upgrades: 3,
+        upgrades: 4,
         teamBuildingBelow: 3,
         amenities: ['phoneBox', 'pingPong', 'kitchen'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
@@ -422,8 +465,10 @@ export const BALANCE = {
         recruits: 'manager',
         headOfs: true,
         hr: [0, 0, 1, 2, 3],
+        finance: [0, 1, 2, 3, 4],
+        rounds: 3,
         promotes: true,
-        upgrades: 3,
+        upgrades: 4,
         teamBuildingBelow: 3,
         amenities: ['phoneBox', 'pingPong', 'kitchen'],
         attacks: ['brandBid', 'poach', 'lawsuit', 'fakeDemos', 'smear', 'hack'],
@@ -438,9 +483,9 @@ export const BALANCE = {
      * - `servers` : serveurs par poste d'Engineering, là où il a la grande salle.
      */
     strategies: {
-      sales: { sales: [1], engineering: [1, 1, 3], marketing: [0, 1, 2, 4, 5], servers: 0 },
-      marketing: { sales: [2], engineering: [1, 1, 3], marketing: [0, 1], servers: 0 },
-      engineering: { sales: [2, 4], engineering: [1], marketing: [0, 1, 2], servers: 0.5 },
+      sales: { sales: [1], engineering: [1, 2, 3], marketing: [1, 1, 2, 4, 5], servers: 0 },
+      marketing: { sales: [2], engineering: [1, 2, 3], marketing: [1], servers: 0 },
+      engineering: { sales: [2, 4], engineering: [1], marketing: [1, 1, 2, 3], servers: 0.5 },
     },
     /** Une dépense continue (Marketing, serveur) n'est lancée que si le revenu la
      *  couvre, ou si la caisse peut la payer pendant ce temps (secondes). */

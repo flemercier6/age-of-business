@@ -1,4 +1,5 @@
 import type { Balance } from '../config/balance';
+import { ageBlocker, advanceBlocker, nextAge } from './ages';
 import { createAmenity } from './amenity';
 import type { Employee } from './employee';
 import type { GameState } from './gamestate';
@@ -9,6 +10,8 @@ import {
   expandBlocker,
   findSpot,
   fireBlocker,
+  fundingBlocker,
+  fundingOffer,
   isOccupied,
   measureBlocker,
   moodLevel,
@@ -52,6 +55,8 @@ export type Command =
   | { kind: 'upgradeMvp' }
   | { kind: 'releaseVersion' }
   | { kind: 'expand'; plan: Engine }
+  | { kind: 'advanceAge' }
+  | { kind: 'raiseFunds' }
   | { kind: 'protect'; against: AttackType };
 
 export interface CommandResult {
@@ -99,6 +104,10 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
       return releaseVersion(s, b);
     case 'expand':
       return expand(s, cmd.plan, b);
+    case 'advanceAge':
+      return advanceAge(s, b);
+    case 'raiseFunds':
+      return raiseFunds(s, b);
     case 'protect':
       return protect(s, cmd.against, b);
   }
@@ -109,6 +118,8 @@ function upgradeMvp(s: GameState, b: Balance): CommandResult {
   const upgrades = b.product.upgrades;
   if (s.flags.mvpUpgradeLevel >= upgrades.length) return fail('Toutes les améliorations sont acquises');
   const next = upgrades[s.flags.mvpUpgradeLevel];
+  const locked = ageBlocker(s, next.age);
+  if (locked) return fail(locked);
   if (s.resources.tech < next.techCost) return fail('TECH insuffisante');
   s.resources.tech -= next.techCost;
   s.flags.mvpUpgradeLevel += 1;
@@ -118,6 +129,8 @@ function upgradeMvp(s: GameState, b: Balance): CommandResult {
 /** Sort une nouvelle version du produit : elle attire des clients toute seule, pour toujours. */
 function releaseVersion(s: GameState, b: Balance): CommandResult {
   if (!s.flags.mvpLaunched) return fail('Lancez d’abord le MVP');
+  const locked = ageBlocker(s, b.product.versions.age);
+  if (locked) return fail(locked);
   const cost = versionCost(s, b);
   if (s.resources.tech < cost) return fail('TECH insuffisante');
   s.resources.tech -= cost;
@@ -294,6 +307,29 @@ function expand(s: GameState, plan: Engine, b: Balance): CommandResult {
   s.resources.cash -= next.cash;
   if (s.office.level === 'garage') moveIn(s, plan, b);
   else addFloor(s.office, plan, b);
+  return ok();
+}
+
+/** Passe à l'âge suivant : il ouvre de nouveaux achats (voir balance.ts). */
+function advanceAge(s: GameState, b: Balance): CommandResult {
+  const next = nextAge(s);
+  const blocker = advanceBlocker(s, b);
+  if (blocker || !next) return fail(blocker ?? '');
+  const { cash, tech, brand } = b.ages[next];
+  s.resources.cash -= cash;
+  s.resources.tech -= tech;
+  s.resources.brand -= brand;
+  s.age = next;
+  return ok();
+}
+
+/** Lève les fonds de cet âge : du CASH tout de suite, contre une part de ce que paie chaque client. */
+function raiseFunds(s: GameState, b: Balance): CommandResult {
+  const blocker = fundingBlocker(s, b);
+  const offer = fundingOffer(s, b);
+  if (blocker || !offer) return fail(blocker ?? '');
+  s.resources.cash += offer.cash;
+  s.rounds.push({ age: s.age, ...offer });
   return ok();
 }
 

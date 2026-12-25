@@ -15,11 +15,11 @@ export interface GridPos extends TilePos {
   floor: number;
 }
 
-/** Les départements, donc les pôles des locaux. Les RH n'ont le leur que dans l'immeuble. */
-export type ZoneType = 'engineering' | 'marketing' | 'sales' | 'hr';
+/** Les départements, donc les pôles des locaux. RH et Finance n'ont le leur que dans l'immeuble. */
+export type ZoneType = 'engineering' | 'marketing' | 'sales' | 'hr' | 'finance';
 
 /** Les trois moteurs de clients, donc les trois façons de gagner : chacun est porté par un pôle. */
-export type Engine = Exclude<ZoneType, 'hr'>;
+export type Engine = Exclude<ZoneType, 'hr' | 'finance'>;
 export const ENGINES: readonly Engine[] = ['sales', 'marketing', 'engineering'];
 
 /**

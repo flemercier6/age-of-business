@@ -23,7 +23,7 @@ export interface Office {
   space: number;
 }
 
-const AREA_OF_LETTER: Record<string, Area> = { E: 'engineering', M: 'marketing', S: 'sales', R: 'hr', C: 'common' };
+const AREA_OF_LETTER: Record<string, Area> = { E: 'engineering', M: 'marketing', S: 'sales', R: 'hr', F: 'finance', C: 'common' };
 
 export function createOffice(plan: FloorPlan, b: Balance): Office {
   const office: Office = { level: plan === 'garage' ? 'garage' : 'office', floors: 0, rows: 0, cols: 0, plans: [], areas: [], space: 0 };

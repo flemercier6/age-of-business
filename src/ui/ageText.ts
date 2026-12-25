@@ -1,0 +1,49 @@
+import type { Balance } from '../config/balance';
+import { AGES, type Age } from '../core/ages';
+import type { AmenityType, AttackType, EmployeeProfile } from '../core/types';
+import { AMENITY_LABEL } from './amenityText';
+import { MEASURE_LABEL } from './attackText';
+import { money } from './format';
+
+/** Nom de la levée de fonds de chaque âge. */
+export const FUNDING_LABEL: Record<Age, string> = { garage: '', startup: 'Seed', scaleup: 'Série A', corpo: 'Série B' };
+
+/** Emblème d'un âge, rendu par tools/art/ages.py. */
+export const emblemHtml = (age: Age): string => `<img class="emblem" src="assets/age_${age}.webp" alt="">`;
+
+export interface AgePrice {
+  cash: number;
+  tech: number;
+  brand: number;
+}
+
+/** Prix d'un âge, chaque ressource grisée ou verte selon qu'on en a assez : « 1 500 $ · 30 TECH · 8 BRAND ». */
+export function agePriceHtml({ cash, tech, brand }: AgePrice, owned: AgePrice): string {
+  const part = (text: string, ok: boolean): string => `<span class="${ok ? 'enough' : 'short'}">${text}</span>`;
+  return [
+    part(money(cash), owned.cash >= cash),
+    part(`${tech} TECH`, owned.tech >= tech),
+    part(`${brand} BRAND`, owned.brand >= brand),
+  ].join(' · ');
+}
+
+const PROFILE: Record<EmployeeProfile, string> = { stagiaire: 'Stagiaires', manager: 'Managers', headOf: 'Head of' };
+
+/** Tout ce qu'un âge ouvre, lu dans balance.ts : le menu ne peut pas mentir. */
+export function ageUnlocks(age: Age, b: Balance): string[] {
+  const { floors, funding } = b.ages[age];
+  const opens = <K extends string>(table: Record<K, { age: Age }>): K[] => (Object.keys(table) as K[]).filter((key) => table[key].age === age);
+  const before = b.ages[AGES[Math.max(0, AGES.indexOf(age) - 1)]].floors;
+  const list: string[] = [];
+  if (floors === 0) list.push('Un garage de 4 places', 'Pôles Engineering, Marketing et Sales', 'Le MVP');
+  else list.push(before === 0 ? `L’immeuble, ${floors} étages` : `Jusqu’à ${floors} étages`);
+  if (floors > 0 && before === 0) list.push('Pôles RH et Finance');
+  if (funding) list.push(`Levée de fonds : ${FUNDING_LABEL[age]}`);
+  list.push(...opens<EmployeeProfile>(b.profiles).map((p) => PROFILE[p]));
+  b.product.upgrades.forEach((u, i) => u.age === age && list.push(`Produit : palier ${i + 1}`));
+  if (b.product.versions.age === age) list.push('Nouvelles versions du produit');
+  list.push(...opens<AmenityType>(b.amenities).map((a) => AMENITY_LABEL[a]));
+  const measures = opens<AttackType>(b.rivalry.measures).map((m) => MEASURE_LABEL[m]);
+  if (measures.length > 0) list.push(`Protections : ${measures.join(', ')}`);
+  return list;
+}

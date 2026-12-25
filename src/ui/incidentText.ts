@@ -1,6 +1,6 @@
 import type { Balance } from '../config/balance';
 import type { GameState } from '../core/gamestate';
-import { badBuzzLoss, outageSec, unhappyRecruits } from '../core/incident';
+import { auditShare, badBuzzLoss, outageSec, unhappyRecruits } from '../core/incident';
 import type { Race } from '../core/race';
 import type { IncidentType } from '../core/types';
 import { money, percent, plural } from './format';
@@ -25,7 +25,7 @@ export function incidentForecast(type: IncidentType, s: GameState, b: Balance): 
     case 'headhunter':
       return `${plural(unhappyRecruits(s, b).length, 'recrue')} de mauvaise humeur risquent de partir. Pensez au team building.`;
     case 'audit':
-      return `${percent(cfg.audit.cashShare)} de votre CASH, soit ${money(s.resources.cash * cfg.audit.cashShare)}. Investissez avant.`;
+      return `${percent(auditShare(s, b))} de votre CASH, soit ${money(s.resources.cash * auditShare(s, b))}. Investissez avant.`;
     case 'priceWar':
       return `Versements en baisse pendant ${cfg.priceWar.durationSec} s. Chaque amélioration du MVP limite la baisse.`;
     case 'boom':

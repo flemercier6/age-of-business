@@ -13,6 +13,8 @@ const STYLE: Record<ZoneType, { sway: number; swayMs: number; nod: number; nodMs
   marketing: { sway: 0.06, swayMs: 330, nod: 0.028, nodMs: 165, talk: 0.7 },
   sales: { sway: 0.05, swayMs: 430, nod: 0.024, nodMs: 140, talk: 0.75 },
   hr: { sway: 0.035, swayMs: 640, nod: 0.02, nodMs: 210, talk: 0.35 },
+  // Il suit sa pièce des yeux, en marmonnant ses comptes.
+  finance: { sway: 0.03, swayMs: 700, nod: 0.022, nodMs: 180, talk: 0.25 },
 };
 
 /** Durées des yeux fermés et d'un demi-tour d'hélice, en ms. */
@@ -28,12 +30,19 @@ const typing = (t: number, hand: 0 | 1): number => Math.max(0, wave(t + 90 * wav
 /** Geste ample de la main droite : lent, jamais deux fois tout à fait pareil. */
 const gesture = (t: number, period: number): number => 0.5 + 0.5 * wave(t, period, 0.9 * wave(t, period * 2.7));
 
+/** Pièce lancée en l'air puis rattrapée, avec un temps d'arrêt dans la main. */
+const toss = (t: number): number => {
+  const flight = Math.min(1, (t % 1150) / 780);
+  return 4 * flight * (1 - flight);
+};
+
 /** Hauteur de la main droite, de 0 à 1. */
 const RIGHT_HAND: Record<ZoneType, (t: number) => number> = {
   engineering: (t) => typing(t, 1),
   sales: (t) => gesture(t, 230),
   marketing: (t) => gesture(t, 300),
   hr: (t) => gesture(t, 520),
+  finance: toss,
 };
 
 /**

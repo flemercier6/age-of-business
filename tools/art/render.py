@@ -18,6 +18,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import ages  # noqa: E402
 import kit  # noqa: E402
 from kit import box, group, render, reset, rod, shadow_catcher, ball, lamp  # noqa: E402
 import outside  # noqa: E402
@@ -26,7 +27,7 @@ import props as P  # noqa: E402
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 PI = math.pi
 
-ZONES = ('engineering', 'marketing', 'sales', 'hr')
+ZONES = ('engineering', 'marketing', 'sales', 'hr', 'finance')
 # Amenagements : (resolution, pixels par largeur de case) selon la place qu'ils prennent.
 AMENITIES = {k: (640, 640) for k in ('coffee', 'arcade', 'phoneBox', 'servers')}
 AMENITIES |= {'meetingRoom': (896, 600), 'pingPong': (896, 600 / .9)}
@@ -53,7 +54,7 @@ GESTURE = (208, 360)                  # un peu plus large que la figurine : les 
 # Quarts de tour : 0 = face au bas-gauche de l'ecran, 1 = bas-droite, 2 = haut-droite,
 # 3 = haut-gauche. Le personnage triche un peu vers la camera pour rester expressif.
 ROTATIONS = range(4)
-CHAIR = {'engineering': 'navy', 'marketing': 'coral', 'sales': 'sales_d', 'hr': 'plum'}
+CHAIR = {'engineering': 'navy', 'marketing': 'coral', 'sales': 'sales_d', 'hr': 'plum', 'finance': 'cognac'}
 CHAR_YAW = (33, 57, 160, 290)
 
 
@@ -68,7 +69,7 @@ def read_plans():
 PLANS = read_plans()
 FIRST = {level: next(iter(plans.values())) for level, plans in PLANS.items()}   # tous les etages ont la meme taille
 SIZE = {level: (len(plan), len(plan[0])) for level, plan in FIRST.items()}      # (rangees, colonnes)
-POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales', 'R': 'hr', 'C': 'common'}
+POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales', 'R': 'hr', 'F': 'finance', 'C': 'common'}
 
 # Largeur de terrain visible autour de chaque piece, en cases
 OUTSIDE = {'garage': 7.6, 'office': 10.8}
@@ -149,7 +150,7 @@ def char(profile, job, rot):
 # Les gestes. Le jeu les anime en choisissant l'etape a chaque image : le poignet monte de
 # l'etape 0 a la derniere, l'helice fait un demi-tour, le visage cligne (0) ou parle (1).
 POSES, SPINS = 6, 6
-KEYBOARD = {'engineering': .06, 'marketing': .03, 'hr': .03, 'sales': .01}          # abscisse, repere du poste
+KEYBOARD = {'engineering': .06, 'marketing': .03, 'hr': .03, 'sales': .01, 'finance': .04}          # abscisse, repere du poste
 FACES = ('manager', 'headOf', 'stagiaire')            # le cofondateur a la tete du manager
 
 
@@ -190,6 +191,9 @@ def arm(side, job, rot, pose):
         with group((0, 0, 0), yaw):
             P.megaphone((.15, -.075, base + .165 + .05 * k), .5 * k)
         hand = (*turned((.143, -.069, 0), yaw)[:2], at[2] - .04)
+    elif job == 'finance':                            # il fait sauter une piece
+        hand = own(.15, -.09, .115 + .035 * k)
+        P.coin((hand[0], hand[1], hand[2] + .05 + .115 * k), .35 + 1.5 * PI * k)
     else:                                             # il consulte ses notes
         with group((0, 0, 0), yaw):
             P.notepad((.15, -.085, base + .125 + .045 * k))
@@ -430,6 +434,8 @@ def assets():
     for k in AMENITIES:                               # deux orientations, face a la camera
         for r in (0, 1):
             yield f'amenity_{k}_{r}', (lambda k=k, r=r: amenity(k, r)), k
+    for k, emblem in ages.EMBLEMS.items():            # pour les menus : hors du plateau, donc du manifeste
+        yield f'age_{k}', emblem, 'emblem'
     yield 'build', build, 'furniture'
     for p in PROFILES:
         yield f'char_{p}_neutral_0', (lambda p=p: char(p, 'neutral', 0)), 'char'   # sur le banc
@@ -459,6 +465,8 @@ def assets():
 def framing(kind, draft):
     if kind == 'furniture':
         return (*FURNITURE, (.06, .1, .12))
+    if kind == 'emblem':
+        return 320, 375, (0, 0, .44)
     if kind in AMENITIES:
         return (*AMENITIES[kind], (0, 0, {'amphi': .24, 'lounge': .18, 'kitchen': .18, 'pingPong': .117}.get(kind, .13)))
     if kind == 'char':
@@ -505,6 +513,8 @@ def room_bounds():
 def write_manifest():
     lines = []
     for name, _, kind in sorted(assets(), key=lambda a: a[0]):
+        if kind == 'emblem':
+            continue
         res, tpx, target = framing(kind, False)
         ax, ay = kit.anchor(res, tpx, target)
         # Rapporte a la largeur d'une case : independant de la resolution.

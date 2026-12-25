@@ -1,13 +1,13 @@
 import type { Balance } from '../config/balance';
 import type { GameState } from './gamestate';
-import { moodOf, priceCut, recruits, staffed } from './selectors';
+import { financeCut, moodOf, priceCut, recruits, staffed } from './selectors';
 import { leave } from './simulation';
 import type { IncidentType } from './types';
 
 /**
  * Imprévus de la vie d'entreprise. Chacun vise un domaine : la panne ceux qui ont
  * délaissé l'Engineering, le bad buzz la BRAND, le chasseur de têtes l'humeur, le
- * contrôle fiscal le CASH qui dort, la guerre des prix le produit.
+ * contrôle fiscal le CASH qui dort et la Finance, la guerre des prix le produit.
  */
 export const INCIDENTS: IncidentType[] = ['outage', 'badBuzz', 'headhunter', 'audit', 'priceWar', 'boom'];
 
@@ -27,6 +27,11 @@ export function unhappyRecruits(s: GameState, b: Balance) {
   return recruits(s).filter((e) => moodOf(e, s, b) < b.incidents.headhunter.belowMood);
 }
 
+/** Part du CASH prise par un contrôle fiscal : des comptes bien tenus l'allègent. */
+export function auditShare(s: GameState, b: Balance): number {
+  return b.incidents.audit.cashShare * (1 - financeCut(s, 'auditCut', b));
+}
+
 /** Applique un imprévu. Renvoie son ampleur : secondes, clients, recrues, $ ou %. */
 export function applyIncident(s: GameState, type: IncidentType, b: Balance): number {
   if (s.gameOver) return 0;
@@ -43,7 +48,7 @@ export function applyIncident(s: GameState, type: IncidentType, b: Balance): num
       return leaving.length;
     }
     case 'audit': {
-      const tax = s.resources.cash * cfg.audit.cashShare;
+      const tax = s.resources.cash * auditShare(s, b);
       s.resources.cash -= tax;
       return Math.round(tax);
     }

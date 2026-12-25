@@ -1,4 +1,5 @@
 import type { Balance } from '../config/balance';
+import { ageBlocker, AGES } from './ages';
 import { spotsThrough, type Amenity, type AmenityRotation, type Spot } from './amenity';
 import type { Employee } from './employee';
 import type { GameState, LastingAttack } from './gamestate';
@@ -62,17 +63,23 @@ export function clientCount(s: GameState): number {
   return s.clients.length;
 }
 
-/**
- * Montant CASH effectivement payé par un client à chaque versement, après
- * application cumulative des paliers d'amélioration MVP déjà acquis, et de la
- * guerre des prix en cours.
- */
-export function effectiveRevenuePerPayment(s: GameState, b: Balance): number {
+/** Prix payé par un client à chaque versement : paliers du MVP acquis, moins la guerre des prix en cours. */
+export function clientPrice(s: GameState, b: Balance): number {
   let total = s.mvpRevenuePerPayment;
   for (let i = 0; i < s.flags.mvpUpgradeLevel; i++) {
     total += b.product.upgrades[i].revenuePerPaymentBonus;
   }
   return total * (1 - priceCut(s, b));
+}
+
+/** Part du prix payé par chaque client qui va aux investisseurs : celles de toutes les levées. */
+export function investorsShare(s: GameState): number {
+  return s.rounds.reduce((sum, round) => sum + round.share, 0);
+}
+
+/** CASH que l'entreprise reçoit d'un client à chaque versement, une fois les investisseurs servis. */
+export function effectiveRevenuePerPayment(s: GameState, b: Balance): number {
+  return clientPrice(s, b) * (1 - investorsShare(s));
 }
 
 /** Baisse des versements pendant une guerre des prix (0 = aucune) : un bon produit la limite. */
@@ -100,10 +107,10 @@ export function secondsToNextPayroll(s: GameState, b: Balance): number {
   return Math.max(0, b.payroll.cycleSec - s.payrollTimerSec);
 }
 
-/** Charges des étages occupés, par seconde. */
+/** Charges des étages occupés, par seconde. La Finance les renégocie. */
 export function chargesPerSec(s: GameState, b: Balance): number {
   const owned = b.offices[s.office.level].floors.slice(0, s.office.floors);
-  return owned.reduce((sum, floor) => sum + floor.chargesPerSec, 0);
+  return owned.reduce((sum, floor) => sum + floor.chargesPerSec, 0) * (1 - financeCut(s, 'chargesCut', b));
 }
 
 /** Dépenses continues, par seconde : salaires, charges, campagnes, aménagements et avocats. */
@@ -173,6 +180,8 @@ export function amenityBlocker(s: GameState, type: AmenityType, pos: GridPos, b:
   const cfg = b.amenities[type];
   const area = areaAt(s.office, pos);
   if (!area || !suits(type, area, b)) return 'Pas ici';
+  const locked = ageBlocker(s, cfg.age);
+  if (locked) return locked;
   if (cfg.unique && s.amenities.some((a) => a.type === type && serves(s, a, area, pos.floor, b))) return 'Déjà installé';
   if (!findSpot(s, type, pos, b)) return cfg.size[0] * cfg.size[1] > 1 ? `Il faut ${cfg.size.join(' × ')} cases libres` : 'Case déjà occupée';
   return s.resources.cash < cfg.cost ? 'CASH insuffisant' : null;
@@ -233,17 +242,34 @@ export function moodOf(e: Employee, s: GameState, b: Balance): number {
   return Math.min(b.happiness.max, e.happiness + amenityMood(s, floor, b));
 }
 
-/** Force de travail des RH : 1 par Manager à son poste, le double pour un Head of. */
-export function hrOutput(s: GameState, b: Balance): number {
-  return s.zones.reduce((sum, z) => {
-    const worker = z.type === 'hr' && s.employees.find((e) => e.id === z.assignedEmployeeId);
-    return worker ? sum + worker.productionMultiplier * poleOutput(s, 'hr', z.pos.floor, b) : sum;
-  }, 0);
+/** Force de travail d'un pôle de soutien : 1 par Manager à son poste, le double pour un Head of. */
+export function strengthOf(s: GameState, type: 'hr' | 'finance', b: Balance): number {
+  return s.zones.reduce((sum, z) => (z.type === type ? sum + deskOutput(s, z, b) : sum), 0);
+}
+
+/** Ce que la Finance fait économiser, de 0 à 1 : sur la part des investisseurs, les charges ou les impôts. */
+export function financeCut(s: GameState, on: 'shareCut' | 'chargesCut' | 'auditCut', b: Balance): number {
+  const { perDesk, max } = b.zones.finance[on];
+  return Math.min(max, perDesk * strengthOf(s, 'finance', b));
+}
+
+/** Levée de fonds ouverte à cet âge, aux conditions que la Finance obtient ; null s'il n'y en a pas. */
+export function fundingOffer(s: GameState, b: Balance): { cash: number; share: number } | null {
+  const { funding } = b.ages[s.age];
+  if (!funding || s.rounds.some((round) => round.age === s.age)) return null;
+  return { cash: funding.cash, share: Math.round(funding.share * (1 - financeCut(s, 'shareCut', b)) * 100) / 100 };
+}
+
+/** Ce qui empêche de lever des fonds, ou null si c'est possible. */
+export function fundingBlocker(s: GameState, b: Balance): string | null {
+  if (!b.ages[s.age].funding) return ageBlocker(s, AGES.find((age) => b.ages[age].funding)!) ?? 'Pas de levée à cet âge';
+  if (!fundingOffer(s, b)) return 'Déjà levée à cet âge';
+  return staffed(s, 'finance') === 0 ? 'Il faut une équipe Finance' : null;
 }
 
 /** Part de l'équipe suivie par les RH, de 0 à 1. */
 export function hrCoverage(s: GameState, b: Balance): number {
-  const output = hrOutput(s, b);
+  const output = strengthOf(s, 'hr', b);
   return output === 0 ? 0 : Math.min(1, (output * b.zones.hr.recruitsPerDesk) / Math.max(1, recruits(s).length));
 }
 
@@ -290,14 +316,18 @@ export function promotionBlocker(s: GameState, e: Employee, b: Balance): string 
   const blocker = hrBlocker(s, e, next?.cash ?? 0);
   if (blocker) return blocker;
   if (!next) return 'Déjà au plus haut';
+  const locked = ageBlocker(s, b.profiles[next.to].age);
+  if (locked) return locked;
   if (next.missingSec > 0) return `Encore ${Math.ceil(next.missingSec)} s d’expérience`;
-  if (s.promotionSec > 0) return `RH occupées ${Math.ceil(s.promotionSec / hrOutput(s, b))} s`;
+  if (s.promotionSec > 0) return `RH occupées ${Math.ceil(s.promotionSec / strengthOf(s, 'hr', b))} s`;
   return s.resources.brand < next.brand ? 'BRAND insuffisante' : null;
 }
 
 /** Ce qui empêche d'embaucher ce profil, ou null si c'est possible. */
 export function recruitBlocker(s: GameState, profile: EmployeeProfile, b: Balance): string | null {
-  const { cashCost, brandCost } = b.profiles[profile];
+  const { age, cashCost, brandCost } = b.profiles[profile];
+  const locked = ageBlocker(s, age);
+  if (locked) return locked;
   if (population(s) >= s.office.space) return 'Plus de place dans les locaux';
   if (s.resources.cash < cashCost) return 'CASH insuffisant';
   return s.resources.brand < brandCost ? 'BRAND insuffisante' : null;
@@ -353,14 +383,10 @@ export function canLaunchMvp(s: GameState, b: Balance): boolean {
   return canSaaS || canAI;
 }
 
-/**
- * Prochain agrandissement : l'entrée dans l'immeuble, puis un étage de plus. Prix, charges
- * et clients actifs exigés ; null quand tous les étages sont achetés.
- */
-export function nextFloor(s: GameState, b: Balance): { cash: number; chargesPerSec: number; clients: number } | null {
-  const { floors, clientsToMoveIn } = b.offices.office;
-  const owned = floorsOwned(s);
-  return owned < floors.length ? { ...floors[owned], clients: owned === 0 ? clientsToMoveIn : 0 } : null;
+/** Prochain agrandissement : l'entrée dans l'immeuble, puis un étage de plus. Prix et charges ;
+ *  null quand tous les étages sont achetés. */
+export function nextFloor(s: GameState, b: Balance): { cash: number; chargesPerSec: number } | null {
+  return b.offices.office.floors[floorsOwned(s)] ?? null;
 }
 
 /** Étages achetés dans l'immeuble : 0 tant qu'on est au garage. */
@@ -372,7 +398,8 @@ export function floorsOwned(s: GameState): number {
 export function expandBlocker(s: GameState, b: Balance): string | null {
   const next = nextFloor(s, b);
   if (!next) return 'Tous les étages sont à vous';
-  if (s.clients.length < next.clients) return `Il faut ${next.clients} clients actifs`;
+  const locked = ageBlocker(s, AGES.find((age) => b.ages[age].floors > floorsOwned(s))!);
+  if (locked) return locked;
   return s.resources.cash < next.cash ? 'CASH insuffisant' : null;
 }
 
@@ -399,8 +426,10 @@ export function measureShield(s: GameState, type: AttackType, b: Balance): numbe
 /** Ce qui empêche d'acheter la mesure contre un coup bas, ou null si c'est possible. */
 export function measureBlocker(s: GameState, type: AttackType, b: Balance): string | null {
   if (s.measures.includes(type)) return 'Déjà en place';
+  const { age, cash, tech } = b.rivalry.measures[type];
+  const locked = ageBlocker(s, age);
+  if (locked) return locked;
   if (type === 'poach' && staffed(s, 'hr') === 0) return 'Il faut une équipe RH';
-  const { cash, tech } = b.rivalry.measures[type];
   if (s.resources.cash < cash) return 'CASH insuffisant';
   return s.resources.tech < tech ? 'TECH insuffisante' : null;
 }

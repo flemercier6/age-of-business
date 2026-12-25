@@ -68,6 +68,7 @@ export const ZONE_DOT: Record<ZoneType, number> = {
   marketing: 0xcf6a58,
   sales: 0x4b9a5b,
   hr: 0xb0569f,
+  finance: 0xd09a1c,
 };
 
 export const ZONE_LABEL: Record<ZoneType, string> = {
@@ -75,6 +76,7 @@ export const ZONE_LABEL: Record<ZoneType, string> = {
   marketing: 'Marketing',
   sales: 'Sales',
   hr: 'RH',
+  finance: 'Finance',
 };
 
 export const PROFILE_LABEL: Record<EmployeeProfile | 'cofounder', string> = {

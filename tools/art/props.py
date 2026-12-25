@@ -38,8 +38,9 @@ def screen(kind, w, h, at):
         box((bw * w, .001, bh * h), loc, f'glow:{color}:{k}', rot=rot, bevel=0)
 
     loc, rot = at(0, 0, 0)
-    base = {'engineering': '#1d2433', 'marketing': '#f4efe6', 'sales': '#eef4ee', 'hr': '#f7f0f8'}.get(kind, '#dfe9f7')
-    box((w, .0015, h), loc, f'glow:{base}:{.6 if kind == "engineering" else 1}', rot=rot, bevel=0)
+    base = {'engineering': '#1d2433', 'marketing': '#f4efe6', 'sales': '#eef4ee', 'hr': '#f7f0f8',
+            'finance': '#1c2a3a'}.get(kind, '#dfe9f7')
+    box((w, .0015, h), loc, f'glow:{base}:{.6 if kind in ("engineering", "finance") else 1}', rot=rot, bevel=0)
     # u est inverse : on regarde la dalle depuis +Y
     if kind == 'engineering':                         # du code
         for i, (x, L, c) in enumerate(((.36, .2, '#ff8f70'), (.26, .36, '#7fd0ff'), (.2, .28, '#b9e58a'),
@@ -58,6 +59,11 @@ def screen(kind, w, h, at):
             bar(.32, v, .14, .2, c)
             bar(-.02, v + .05, .42, .06, '#8a6a96')
             bar(.04, v - .06, .3, .045, '#cdb9d4')
+    elif kind == 'finance':                           # un cours qui monte
+        for i, (v, hh) in enumerate(((-.27, .2), (-.12, .26), (-.2, .2), (.02, .3), (.12, .24), (.26, .32))):
+            c = '#ff7a6b' if i in (2, 4) else '#ffd257'
+            bar(.36 - i * .145, v, .085, hh, c, 2)
+            bar(.36 - i * .145, v, .016, hh + .16, c, 2)
 
 
 def laptop(kind='', color='steel'):
@@ -160,6 +166,26 @@ def desk(kind):
                 ball(.0085, (.011 * math.cos(i * 1.3), .011 * math.sin(i * 1.3), .037 + .003 * (i % 2)), c)
         with group((-.17, -.075, z)):
             mug('plum')
+    elif kind == 'finance':
+        with group((.01, -.015, z), .1):
+            laptop(kind, 'graphite')
+        for i, (x, y, n) in enumerate(((.165, -.055, 3), (.2, -.03, 6), (.232, -.06, 4))):      # piles de pieces
+            for j in range(n):
+                cyl(.0165, .0062, (x + .0015 * (-1) ** (i + j), y, z + .0035 + j * .0068), 'gold', bevel=.0015)
+        with group((-.175, -.06, z), .22):            # calculatrice
+            box((.052, .078, .01), (0, 0, .006), 'charcoal', rot=(.08, 0, 0), bevel=.004)
+            box((.04, .018, .002), (0, .023, .0135), 'glow:#b9e58a:1.1', rot=(.08, 0, 0), bevel=0)
+            for i in range(9):
+                box((.0095, .0095, .003), (-.0135 + i % 3 * .0135, .002 - i // 3 * .0135, .0115), 'orange' if i == 8 else 'white', bevel=.001)
+        with group((.25, .06, z), -.5):               # la tirelire
+            ball(.029, (0, 0, .032), 'pink', scale=(1.22, .92, .9))
+            cyl(.0115, .012, (.036, 0, .032), 'pink', rot=(0, PI / 2, 0), bevel=.003)
+            for s in (-1, 1):
+                ball(.004, (.03, s * .013, .043), 'gloss')
+                cyl(.0085, .016, (.012, s * .017, .06), 'pink', r2=.001, bevel=0)
+                for d in (-1, 1):
+                    cyl(.007, .014, (d * .017, s * .013, .007), 'pink', bevel=.002)
+            box((.02, .004, .003), (-.004, 0, .0585), 'charcoal', bevel=0)
     else:
         with group((-.02, -.015, z), .1):
             laptop(kind, 'steel')
@@ -209,6 +235,22 @@ def corner_prop(kind):
             box((.016, .085, .07), (-.062 + i * .021, .01, .285), c, rot=(0, .04 * i, 0), bevel=.002)
         with group((.05, .0, .25), 0, .42):
             plant(.36, 'plum', 12, 77, .07)
+    elif kind == 'finance':                           # coffre-fort et lingots
+        box((.19, .16, .23), (0, 0, .135), 'navy', bevel=.014)
+        for s in (-1, 1):
+            for d in (-1, 1):
+                cyl(.014, .022, (s * .07, d * .055, .011), 'black', bevel=.003)
+        box((.15, .01, .19), (0, -.081, .135), 'slate', bevel=.006)
+        torus(.03, .0055, (-.012, -.093, .14), 'gold', rot=(PI / 2, 0, 0))
+        for i in range(3):
+            a = i * 2 * PI / 3 + .4
+            rod((-.012, -.093, .14), (-.012 + .03 * math.cos(a), -.093, .14 + .03 * math.sin(a)), .0042, 'gold')
+        ball(.0095, (-.012, -.096, .14), 'gold')
+        for z in (.08, .19):
+            cyl(.007, .03, (.079, -.084, z), 'steel', bevel=.002)
+        for x, y, z in ((-.045, -.03, 0), (.012, -.03, 0), (-.045, .035, 0), (.012, .035, 0), (-.017, 0, .028)):
+            mesh([(x + sx * a, y + sy * b, .25 + z + h) for h, a, b in ((0, .026, .03), (.026, .02, .024)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
+                 [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], 'gold')
     else:                                             # paperboard avec courbe des ventes
         rod((-.07, -.03, 0), (-.05, .0, .37), .006, 'graphite')
         rod((.07, -.03, 0), (.05, .0, .37), .006, 'graphite')
@@ -228,6 +270,7 @@ VINYL = {                                             # bas -> haut de la goutte
     'marketing': ('#e0452f', '#ffab4a'),
     'sales': ('#1c7a48', '#9add72'),
     'hr': ('#8a2f86', '#f5a3cf'),
+    'finance': ('#c98f00', '#ffc928'),
 }
 DROP_R, DROP_C = .122, .125                           # rayon et hauteur du ventre
 DROP_TOP = .385
@@ -303,7 +346,7 @@ def person(profile, job, seated, eyes=True):
     for p, q in zip(pts, pts[1:]):
         rod(p, q, .003, 'mouth')
 
-    {'engineering': _dev, 'marketing': _marketer, 'sales': _seller, 'hr': _people}.get(job, lambda: None)()
+    {'engineering': _dev, 'marketing': _marketer, 'sales': _seller, 'hr': _people, 'finance': _banker}.get(job, lambda: None)()
     {'cofounder': _bulb, 'stagiaire': _cap, 'manager': _pennant, 'headOf': _crown}[profile]()
     if profile == 'stagiaire' and not seated:         # assis, elle tourne : sprite a part
         propeller(.2)
@@ -429,6 +472,38 @@ def notepad(loc):
             ball(.0024, (.0105 * math.sin(a), -.0125, .043 - .0055 * math.cos(a)), 'gloss')
         for i in range(2):
             box((.052 - .014 * i, .002, .006), (-.007 * i, -.0068, .008 - i * .014), 'mist_d', rot=t, bevel=0)
+
+
+def _banker():
+    """Gilet a boutons dores, noeud papillon et monocle a chaine."""
+    z = [.05 + i * .008 for i in range(12)]
+    lathe([(drop_radius(h) + (.001 if i in (0, 11) else .0045), h) for i, h in enumerate(z)], (0, 0, 0), 'navy')
+    for h in (.075, .1):
+        y = on_drop(0, h, .006)[1]
+        ball(.0072, (0, y, h), 'gold', scale=(1, .6, 1))
+    y = on_drop(0, .146, .012)[1]
+    for s in (-1, 1):                                 # noeud papillon
+        ball(.0225, (s * .023, y + .002, .143), 'red', scale=(1, .48, .8), rot=(0, s * .25, s * .2))
+    ball(.0105, (0, y - .004, .143), 'red', scale=(.9, .8, 1))
+    x, y, _ = on_drop(.044, EYES_Z, .017)             # monocle, et sa chaine jusqu'au gilet
+    torus(.037, .0058, (x, y, EYES_Z), 'gold', rot=(PI / 2 - .18, 0, .32))
+    pts = []
+    for i in range(11):
+        t = i / 10
+        h = EYES_Z - .02 - (EYES_Z - .13) * t - .022 * math.sin(PI * t)
+        px, py, _ = on_drop(.079 + .012 * math.sin(PI * t) - .012 * t, h, .009)
+        pts.append((px, py, h))
+    for p, q in zip(pts, pts[1:]):
+        rod(p, q, .0026, 'gold')
+
+
+def coin(loc, a):
+    """La piece qu'il fait sauter dans sa main, tournee de `a`."""
+    with tilted(loc, a):
+        cyl(.036, .0095, (0, 0, 0), 'gold', rot=(PI / 2, 0, 0), bevel=.002)
+        for s in (-1, 1):
+            torus(.0285, .0032, (0, s * .005, 0), 'gold', rot=(PI / 2, 0, 0))
+            box((.009, .003, .03), (0, s * .0055, 0), 'yellow', bevel=0)
 
 
 CAP_Z = .262                                          # bas de la casquette, au ras des yeux
@@ -561,7 +636,7 @@ def rug(w, d, c='rug', border='rug_d'):
 def pole_carpet(kind, w, d, k=1.0):
     """Tapis d'un pole, centre a l'origine, avec son nom sur le bord avant (`k` = taille du nom)."""
     m, name = {'engineering': ('pole_e', 'ENGINEERING'), 'marketing': ('pole_m', 'MARKETING'),
-               'sales': ('pole_s', 'SALES'), 'hr': ('pole_r', 'RH'), 'common': ('pole_c', 'ESPACE COMMUN')}[kind]
+               'sales': ('pole_s', 'SALES'), 'hr': ('pole_r', 'RH'), 'finance': ('pole_f', 'FINANCE'), 'common': ('pole_c', 'ESPACE COMMUN')}[kind]
     band = .17 * k
     sheet = lambda y0, y1, c: mesh([(-w / 2, y0, .004), (w / 2, y0, .004), (w / 2, y1, .004), (-w / 2, y1, .004)],
                                    [(0, 1, 2, 3)], c)

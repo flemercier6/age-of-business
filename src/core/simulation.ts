@@ -11,12 +11,12 @@ import {
   expectedStaySec,
   growth,
   hrCoverage,
-  hrOutput,
   legalFeesPerSec,
   marketingCashCostPerSec,
   moodOf,
   recruitBlocker,
   recruits,
+  strengthOf,
 } from './selectors';
 import type { EmployeeProfile } from './types';
 import type { Zone } from './zone';
@@ -115,7 +115,7 @@ function updateTeam(s: GameState, dt: number, b: Balance): void {
 /** Les RH remplacent les départs un par un, par le même profil et au prix normal. */
 function fillVacancies(s: GameState, dt: number, b: Balance): void {
   const { hiringSec, cashReserve } = b.zones.hr;
-  const output = hrOutput(s, b);
+  const output = strengthOf(s, 'hr', b);
   s.promotionSec = Math.max(0, s.promotionSec - dt * output);
   const canHire = (profile: EmployeeProfile) =>
     s.resources.cash >= b.profiles[profile].cashCost + cashReserve && !recruitBlocker(s, profile, b);
