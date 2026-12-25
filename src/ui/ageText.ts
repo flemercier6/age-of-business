@@ -1,9 +1,10 @@
 import type { Balance } from '../config/balance';
 import { AGES, type Age } from '../core/ages';
-import type { AmenityType, AttackType, EmployeeProfile } from '../core/types';
+import type { AmenityType, AttackType, EmployeeProfile, ZoneType } from '../core/types';
 import { AMENITY_LABEL } from './amenityText';
 import { MEASURE_LABEL } from './attackText';
 import { money } from './format';
+import { POLE } from './poleText';
 
 /** Nom de la levée de fonds de chaque âge. */
 export const FUNDING_LABEL: Record<Age, string> = { garage: '', startup: 'Seed', scaleup: 'Série A', corpo: 'Série B' };
@@ -35,9 +36,11 @@ export function ageUnlocks(age: Age, b: Balance): string[] {
   const opens = <K extends string>(table: Record<K, { age: Age }>): K[] => (Object.keys(table) as K[]).filter((key) => table[key].age === age);
   const before = b.ages[AGES[Math.max(0, AGES.indexOf(age) - 1)]].floors;
   const list: string[] = [];
-  if (floors === 0) list.push('Un garage de 4 places', 'Pôles Engineering, Marketing et Sales', 'Le MVP');
+  if (floors === 0) list.push(`Un garage de ${b.offices.garage.floors[0].headcount} places`);
   else list.push(before === 0 ? `L’immeuble, ${floors} étages` : `Jusqu’à ${floors} étages`);
-  if (floors > 0 && before === 0) list.push('Pôles RH et Finance');
+  const poles = opens<ZoneType>(b.zones).map((type) => POLE[type].label);
+  if (poles.length > 0) list.push(`Pôles ${poles.join(', ')}`);
+  if (floors === 0) list.push('Le MVP');
   if (funding) list.push(`Levée de fonds : ${FUNDING_LABEL[age]}`);
   list.push(...opens<EmployeeProfile>(b.profiles).map((p) => PROFILE[p]));
   b.product.upgrades.forEach((u, i) => u.age === age && list.push(`Produit : palier ${i + 1}`));

@@ -10,12 +10,15 @@ import {
   effectiveRevenuePerPayment,
   expectedStaySec,
   growth,
+  hirings,
   hrCoverage,
   legalFeesPerSec,
   marketingCashCostPerSec,
   moodOf,
   recruitBlocker,
+  recruiters,
   recruits,
+  staffed,
   strengthOf,
 } from './selectors';
 import type { EmployeeProfile } from './types';
@@ -32,9 +35,10 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   const r = s.resources;
   const down = s.effects.outage > 0; // panne : ni clients, ni versements
 
-  // 1) Construction des zones en cours, puis production de TECH et de BRAND.
+  // 1) Travaux et formations en cours, puis production de TECH et de BRAND.
   for (const zone of s.zones) {
     zone.buildSecondsRemaining = Math.max(0, zone.buildSecondsRemaining - dt);
+    train(s, zone, dt);
     const output = deskOutput(s, zone, b);
     if (zone.type === 'engineering') r.tech += b.zones.engineering.techPerSec * output * dt;
     // Les faux avis couvrent les campagnes.
@@ -86,7 +90,9 @@ export function tick(s: GameState, dt: number, b: Balance): void {
   r.cash -= (chargesPerSec(s, b) + amenityCashCostPerSec(s, b) + legalFeesPerSec(s, b)) * dt;
   for (const a of s.amenities) a.buildSecondsRemaining = Math.max(0, a.buildSecondsRemaining - dt);
   updateTeam(s, dt, b);
-  fillVacancies(s, dt, b);
+  s.promotionSec = Math.max(0, s.promotionSec - dt * strengthOf(s, 'hr', b));
+  fillVacancies(s, b);
+  advanceHirings(s, dt, b);
   for (const key of Object.keys(s.effects) as LastingEffect[]) s.effects[key] = Math.max(0, s.effects[key] - dt);
 
   // 7) Timer de survie.
@@ -112,36 +118,67 @@ function updateTeam(s: GameState, dt: number, b: Balance): void {
   }
 }
 
-/** Les RH remplacent les départs un par un, par le même profil et au prix normal. */
-function fillVacancies(s: GameState, dt: number, b: Balance): void {
-  const { hiringSec, cashReserve } = b.zones.hr;
-  const output = strengthOf(s, 'hr', b);
-  s.promotionSec = Math.max(0, s.promotionSec - dt * output);
+/** Les RH lancent d'elles-mêmes le remplacement des départs, un par RH au travail, par le même profil
+ *  et au prix normal. Le CEO, lui, ne recrute que sur ordre. */
+function fillVacancies(s: GameState, b: Balance): void {
+  if (hirings(s).filter((z) => z.vacancy !== null).length >= staffed(s, 'hr')) return;
   const canHire = (profile: EmployeeProfile) =>
-    s.resources.cash >= b.profiles[profile].cashCost + cashReserve && !recruitBlocker(s, profile, b);
-  const zone = output > 0 ? s.zones.find((z) => z.vacancy !== null && canHire(z.vacancy)) : undefined;
-  s.hiringSec = zone ? s.hiringSec + dt * output : 0;
-  if (!zone?.vacancy || s.hiringSec < hiringSec) return;
-  s.hiringSec = 0;
-  recruitAt(s, zone, zone.vacancy, b);
+    s.resources.cash >= b.profiles[profile].cashCost + b.zones.hr.cashReserve && !recruitBlocker(s, profile, b);
+  const zone = s.zones.find((z) => z.vacancy !== null && z.assignedEmployeeId === null && !z.hiring && canHire(z.vacancy));
+  if (zone?.vacancy) startHiring(s, zone, zone.vacancy, b);
 }
 
-/** Paie l'embauche d'une recrue et l'installe à un poste vide. */
-export function recruitAt(s: GameState, zone: Zone, profile: EmployeeProfile, b: Balance): void {
-  const { cashCost, brandCost } = b.profiles[profile];
+/** Paie une embauche et la confie aux recruteurs (voir selectors.recruiters). */
+export function startHiring(s: GameState, zone: Zone, profile: EmployeeProfile, b: Balance): void {
+  const { cashCost, brandCost, hiringSec } = b.profiles[profile];
   s.resources.cash -= cashCost;
   s.resources.brand -= brandCost;
-  sit(hire(s, profile, b), zone);
+  zone.hiring = { profile, secondsRemaining: hiringSec, totalSec: hiringSec };
 }
 
-/** Installe un employé à un poste : il n'y a plus personne à y remplacer. */
-export function sit(e: Employee, zone: Zone): void {
+/** Chaque recruteur avance un recrutement ; s'il en manque un, le dernier attend. */
+function advanceHirings(s: GameState, dt: number, b: Balance): void {
+  const active = hirings(s);
+  if (active.length === 0) return;
+  const speeds = recruiters(s, b);
+  active.forEach((zone, i) => {
+    const hiring = zone.hiring!;
+    hiring.secondsRemaining -= dt * (speeds[i] ?? 0);
+    if (hiring.secondsRemaining > 0) return;
+    zone.hiring = null;
+    sit(hire(s, hiring.profile, b), zone, b);
+  });
+}
+
+/** Installe un employé à un bureau : il n'y a plus personne à y remplacer. */
+export function sit(e: Employee, zone: Zone, b: Balance): void {
   e.assignedZoneId = zone.id;
   zone.assignedEmployeeId = e.id;
   zone.vacancy = null;
+  learn(e, zone, b);
 }
 
-/** Une recrue rejoint l'entreprise, sans poste pour l'instant. */
+/** Le métier est celui du bureau : on se forme si on en faisait un autre. */
+export function learn(e: Employee, zone: Zone, b: Balance): void {
+  e.role ??= zone.type;
+  zone.trainingSec = e.role === zone.type ? 0 : b.roleChange.trainingSec;
+}
+
+/** La formation avance ; à la fin, l'employé a changé de métier. */
+function train(s: GameState, zone: Zone, dt: number): void {
+  if (zone.trainingSec === 0) return;
+  zone.trainingSec = Math.max(0, zone.trainingSec - dt);
+  const e = zone.trainingSec > 0 ? undefined : s.employees.find((x) => x.id === zone.assignedEmployeeId);
+  if (e) e.role = zone.type;
+}
+
+/** Libère un bureau ; une formation interrompue est à refaire. */
+export function vacate(zone: Zone): void {
+  zone.assignedEmployeeId = null;
+  zone.trainingSec = 0;
+}
+
+/** Une recrue rejoint l'entreprise, sans bureau pour l'instant. */
 export function hire(s: GameState, profile: EmployeeProfile, b: Balance): Employee {
   const { salaryPerSec, productionMultiplier } = b.profiles[profile];
   const e = createEmployee(s.nextEmployeeId++, salaryPerSec, b.happiness.start, false, productionMultiplier, profile);
@@ -149,14 +186,14 @@ export function hire(s: GameState, profile: EmployeeProfile, b: Balance): Employ
   return e;
 }
 
-/** Un employé quitte l'entreprise : son poste se libère, aux RH de lui trouver un remplaçant. */
+/** Un employé quitte l'entreprise : son bureau se libère, aux RH de lui trouver un remplaçant. */
 export function leave(s: GameState, e: Employee): void {
   const zone = remove(s, e);
   if (zone) zone.vacancy = e.profile === 'cofounder' ? null : e.profile;
   s.departures.push({ profile: e.profile, zoneType: zone?.type ?? null, floor: zone?.pos.floor ?? null });
 }
 
-/** Un employé est licencié : son poste disparaît avec lui, la case est libre. */
+/** Un employé est licencié : son bureau disparaît avec lui, la case est libre. */
 export function dismiss(s: GameState, e: Employee): void {
   const zone = remove(s, e);
   if (zone) closeDesk(s, zone);
@@ -166,10 +203,10 @@ export function closeDesk(s: GameState, zone: Zone): void {
   s.zones.splice(s.zones.indexOf(zone), 1);
 }
 
-/** Retire quelqu'un des effectifs et renvoie le poste qu'il occupait. */
+/** Retire quelqu'un des effectifs et renvoie le bureau qu'il occupait. */
 function remove(s: GameState, e: Employee): Zone | undefined {
   const zone = s.zones.find((z) => z.assignedEmployeeId === e.id);
-  if (zone) zone.assignedEmployeeId = null;
+  if (zone) vacate(zone);
   s.employees.splice(s.employees.indexOf(e), 1);
   return zone;
 }

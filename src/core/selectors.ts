@@ -3,7 +3,7 @@ import { ageBlocker, AGES } from './ages';
 import { spotsThrough, type Amenity, type AmenityRotation, type Spot } from './amenity';
 import type { Employee } from './employee';
 import type { GameState, LastingAttack } from './gamestate';
-import { areaAt, poleAt, type Area } from './office';
+import { inside, space } from './office';
 import { posEquals, type AmenityType, type AttackType, type EmployeeProfile, type Engine, type GridPos, type ZoneType } from './types';
 import type { Zone } from './zone';
 
@@ -17,10 +17,9 @@ export function amenityCashCostPerSec(s: GameState, b: Balance): number {
   return s.amenities.reduce((sum, a) => sum + (a.buildSecondsRemaining > 0 ? 0 : b.amenities[a.type].cashPerSec), 0);
 }
 
-/** Coût CASH/sec des zones Marketing actuellement actives. */
+/** Coût CASH/sec des campagnes : une par Marketing au travail. */
 export function marketingCashCostPerSec(s: GameState, b: Balance): number {
-  const active = s.zones.filter((z) => z.type === 'marketing' && z.assignedEmployeeId !== null);
-  return active.length * b.zones.marketing.cashCostPerSec;
+  return staffed(s, 'marketing') * b.zones.marketing.cashCostPerSec;
 }
 
 /** Multiplicateur apporté par la BRAND à l'acquisition de tous les Sales (1 = aucun effet). */
@@ -29,10 +28,15 @@ export function brandSalesMultiplier(s: GameState, b: Balance): number {
   return 1 + Math.min(s.resources.brand, brandForMaxBonus) * brandMultiplierPerBrand;
 }
 
-/** Production d'un poste, 1 = un Manager sans aménagement ; 0 s'il est vide ou en travaux. */
+/** Vrai si quelqu'un travaille à ce bureau : installé, et formé à son métier. */
+export function isActive(zone: Zone): boolean {
+  return zone.assignedEmployeeId !== null && zone.trainingSec === 0;
+}
+
+/** Production d'un bureau, 1 = un Manager sans aménagement ; 0 si personne n'y travaille encore. */
 export function deskOutput(s: GameState, zone: Zone, b: Balance): number {
-  const e = zone.buildSecondsRemaining > 0 ? undefined : s.employees.find((x) => x.id === zone.assignedEmployeeId);
-  return e ? e.productionMultiplier * poleOutput(s, zone.type, zone.pos.floor, b) : 0;
+  const e = isActive(zone) ? s.employees.find((x) => x.id === zone.assignedEmployeeId) : undefined;
+  return e ? e.productionMultiplier * teamOutput(s, zone.type, zone.pos.floor, b) : 0;
 }
 
 /**
@@ -138,26 +142,14 @@ export function amenityAt(s: GameState, pos: GridPos): Amenity | undefined {
   return s.amenities.find((a) => a.cells.some((c) => posEquals(c, pos)));
 }
 
-/** Vrai si un poste ou un aménagement occupe déjà la case. */
+/** Vrai si un bureau ou un aménagement occupe déjà la case. */
 export function isOccupied(s: GameState, pos: GridPos): boolean {
   return zoneAt(s, pos) !== undefined || amenityAt(s, pos) !== undefined;
 }
 
-/** Vrai si un aménagement ne sert que le pôle où il se trouve : il doit alors y tenir tout entier. */
-function servesItsPole(type: AmenityType, b: Balance): boolean {
-  return ['pole', 'engineering'].includes(b.amenities[type].reach);
-}
-
-/** Vrai si un aménagement a sa place ici. Ceux qui profitent à tout l'étage se posent partout. */
-export function suits(type: AmenityType, area: Area, b: Balance): boolean {
-  if (!servesItsPole(type, b)) return true;
-  return area !== 'common' && (b.amenities[type].reach === 'pole' || area === 'engineering');
-}
-
 /**
- * Où poser un aménagement en cliquant sur `pos` : un emplacement libre d'un seul tenant, de
- * préférence sans déborder sur la zone voisine, ou null. `moving` : l'aménagement qu'on
- * déplace, dont les cases comptent comme libres.
+ * Où poser un aménagement en cliquant sur `pos` : un emplacement libre d'un seul tenant, ou null.
+ * `moving` : l'aménagement qu'on déplace, dont les cases comptent comme libres.
  */
 export function findSpot(
   s: GameState,
@@ -167,58 +159,82 @@ export function findSpot(
   rotations: AmenityRotation[] = [0, 1],
   moving?: Amenity,
 ): Spot | null {
-  const area = areaAt(s.office, pos);
-  if (!area || !suits(type, area, b)) return null;
-  const free = (c: GridPos) => areaAt(s.office, c) !== null && !zoneAt(s, c) && [undefined, moving].includes(amenityAt(s, c));
-  const spots = rotations.flatMap((rotation) => spotsThrough(type, pos, rotation, b)).filter((spot) => spot.cells.every(free));
-  const inside = spots.find((spot) => spot.cells.every((c) => areaAt(s.office, c) === area));
-  return inside ?? (servesItsPole(type, b) ? null : spots[0]) ?? null;
+  const free = (c: GridPos) => inside(s.office, c) && !zoneAt(s, c) && [undefined, moving].includes(amenityAt(s, c));
+  const spots = rotations.flatMap((rotation) => spotsThrough(type, pos, rotation, b));
+  return spots.find((spot) => spot.cells.every(free)) ?? null;
 }
 
 /** Ce qui empêche d'installer un aménagement en cliquant sur `pos`, ou null si c'est possible. */
 export function amenityBlocker(s: GameState, type: AmenityType, pos: GridPos, b: Balance): string | null {
   const cfg = b.amenities[type];
-  const area = areaAt(s.office, pos);
-  if (!area || !suits(type, area, b)) return 'Pas ici';
   const locked = ageBlocker(s, cfg.age);
   if (locked) return locked;
-  if (cfg.unique && s.amenities.some((a) => a.type === type && serves(s, a, area, pos.floor, b))) return 'Déjà installé';
+  if (cfg.unique && s.amenities.some((a) => a.type === type && serves(a, pos.floor, b))) return 'Déjà installé';
   if (!findSpot(s, type, pos, b)) return cfg.size[0] * cfg.size[1] > 1 ? `Il faut ${cfg.size.join(' × ')} cases libres` : 'Case déjà occupée';
   return s.resources.cash < cfg.cost ? 'CASH insuffisant' : null;
 }
 
-/** Pôle qui accueille un aménagement, ou null dans l'espace commun. */
-export function amenityPole(s: GameState, a: Amenity): ZoneType | null {
-  return poleAt(s.office, a.cells[0]);
+/** Vrai si l'effet d'un aménagement atteint cet étage. */
+function serves(a: Amenity, floor: number, b: Balance): boolean {
+  return b.amenities[a.type].reach === 'company' || a.cells[0].floor === floor;
 }
 
-/** Vrai si l'effet d'un aménagement atteint cet endroit, à cet étage. */
-function serves(s: GameState, a: Amenity, area: Area, floor: number, b: Balance): boolean {
-  const { reach } = b.amenities[a.type];
-  if (reach === 'company') return true;
-  return a.cells[0].floor === floor && (reach === 'floor' || amenityPole(s, a) === area);
+/** Part des Engineers d'un étage équipés d'un serveur, de 0 à 1. */
+export function serverCoverage(s: GameState, floor: number, b: Balance): number {
+  const engineers = s.zones.filter((z) => z.type === 'engineering' && z.pos.floor === floor && isActive(z)).length;
+  const servers = s.amenities.filter((a) => a.type === 'servers' && a.cells[0].floor === floor && a.buildSecondsRemaining === 0).length;
+  return engineers === 0 ? 0 : Math.min(1, (servers * b.serversFor) / engineers);
 }
 
-/** Production d'un pôle à un étage, 1 = normale : les aménagements en service l'augmentent. */
-export function poleOutput(s: GameState, pole: ZoneType, floor: number, b: Balance): number {
-  return s.amenities.reduce((sum, a) => {
-    const helps = a.buildSecondsRemaining === 0 && serves(s, a, pole, floor, b);
+/** Production d'un métier à un étage, 1 = normale : les aménagements en service l'augmentent. */
+export function teamOutput(s: GameState, type: ZoneType, floor: number, b: Balance): number {
+  const shared = s.amenities.reduce((sum, a) => {
+    const helps = a.buildSecondsRemaining === 0 && a.type !== 'servers' && serves(a, floor, b);
     return sum + (helps ? b.amenities[a.type].output : 0);
   }, 1);
+  return type === 'engineering' ? shared + b.amenities.servers.output * serverCoverage(s, floor, b) : shared;
 }
 
-/** Cases occupées, sur les `office.space` disponibles. */
-export function usedSpace(s: GameState): number {
-  return s.zones.length + s.amenities.reduce((sum, a) => sum + a.cells.length, 0);
+/** Cases encore libres, tous étages compris. */
+export function freeSpace(s: GameState): number {
+  return space(s.office) - s.zones.length - s.amenities.reduce((sum, a) => sum + a.cells.length, 0);
 }
 
+/** Effectif : les employés, et ceux dont le recrutement est en cours. */
 export function population(s: GameState): number {
-  return s.employees.length;
+  return s.employees.length + hirings(s).length;
 }
 
-/** Postes de ce département occupés par quelqu'un. */
+/** Effectif maximum : il dépend de la taille des locaux. */
+export function headcountLimit(s: GameState, b: Balance): number {
+  return b.offices[s.office.level].floors.slice(0, s.office.floors).reduce((sum, floor) => sum + floor.headcount, 0);
+}
+
+/** Bureaux de ce pôle où quelqu'un travaille. */
 export function staffed(s: GameState, type: ZoneType): number {
-  return s.zones.filter((z) => z.type === type && z.assignedEmployeeId !== null).length;
+  return s.zones.filter((z) => z.type === type && isActive(z)).length;
+}
+
+/** Bureaux vides dont la recrue est en route. */
+export function hirings(s: GameState): Zone[] {
+  return s.zones.filter((z) => z.hiring !== null);
+}
+
+/**
+ * La capacité de recruter : seuls le CEO et les RH s'en occupent, une personne à la fois chacun.
+ * Vitesse de chaque recruteur, du plus rapide au plus lent (1 = le CEO, ou un Manager des RH).
+ */
+export function recruiters(s: GameState, b: Balance): number[] {
+  const hr = s.zones.filter((z) => z.type === 'hr').map((z) => deskOutput(s, z, b));
+  const ceo = s.employees.filter((e) => e.isCeo).map(() => 1);
+  return [...ceo, ...hr].filter((speed) => speed > 0).sort((x, y) => y - x);
+}
+
+/** Secondes avant qu'un recruteur se libère (0 = l'un d'eux est disponible). */
+export function recruiterFreeInSec(s: GameState, b: Balance): number {
+  const speeds = recruiters(s, b);
+  const busy = hirings(s);
+  return busy.length < speeds.length ? 0 : Math.min(...speeds.map((speed, i) => busy[i].hiring!.secondsRemaining / speed));
 }
 
 /** Recrues : tous les employés sauf les cofondateurs, qui ne partent jamais. */
@@ -235,7 +251,7 @@ function amenityMood(s: GameState, floor: number, b: Balance): number {
 }
 
 /** Humeur d'un employé, de 1 à 5 : la sienne, plus l'effet des aménagements de son étage.
- *  Sans poste, il attend au premier. */
+ *  Sans bureau, il attend au premier. */
 export function moodOf(e: Employee, s: GameState, b: Balance): number {
   if (s.amenities.length === 0) return e.happiness;
   const floor = s.zones.find((z) => z.id === e.assignedZoneId)?.pos.floor ?? 0;
@@ -328,9 +344,24 @@ export function recruitBlocker(s: GameState, profile: EmployeeProfile, b: Balanc
   const { age, cashCost, brandCost } = b.profiles[profile];
   const locked = ageBlocker(s, age);
   if (locked) return locked;
-  if (population(s) >= s.office.space) return 'Plus de place dans les locaux';
+  if (population(s) >= headcountLimit(s, b)) return `Effectif maximum : ${headcountLimit(s, b)}`;
+  if (hirings(s).length >= recruiters(s, b).length) return 'Recruteurs occupés';
   if (s.resources.cash < cashCost) return 'CASH insuffisant';
   return s.resources.brand < brandCost ? 'BRAND insuffisante' : null;
+}
+
+/** Ce qui empêche de créer un pôle, ou null si c'est possible. */
+export function poleBlocker(s: GameState, type: ZoneType, b: Balance): string | null {
+  const { age, buildCost } = b.zones[type];
+  return ageBlocker(s, age) ?? (s.resources.cash < buildCost ? 'CASH insuffisant' : null);
+}
+
+/** Ce qui empêche un employé de changer de métier en gardant son bureau, ou null si c'est possible. */
+export function roleBlocker(s: GameState, e: Employee, type: ZoneType, b: Balance): string | null {
+  const zone = s.zones.find((z) => z.id === e.assignedZoneId);
+  if (!zone) return 'Il lui faut un bureau';
+  if (zone.type === type) return 'C’est déjà son rôle';
+  return ageBlocker(s, b.zones[type].age) ?? (s.resources.cash < b.roleChange.cost ? 'CASH insuffisant' : null);
 }
 
 /** Humeur en smileys entiers, de 1 (furieux) à 5 (ravi). */
@@ -363,9 +394,7 @@ export function unassignedEmployees(s: GameState): Employee[] {
 
 /** Vrai si au moins une zone Marketing est active (produit de la Brand). */
 export function isMarketingActive(s: GameState): boolean {
-  return s.zones.some(
-    (z) => z.type === 'marketing' && z.assignedEmployeeId !== null && z.buildSecondsRemaining === 0,
-  );
+  return staffed(s, 'marketing') > 0;
 }
 
 /** Vrai si la Brand décroît actuellement (alerte visuelle). */

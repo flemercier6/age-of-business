@@ -3,26 +3,27 @@ import { advanceBlocker, nextAge, reached } from './ages';
 import { applyCommand, type Command } from './commands';
 import type { GameState } from './gamestate';
 import { outageSec } from './incident';
-import { areaCells } from './office';
+import { floorCells } from './office';
 import { attackPrice } from './rivalry';
 import {
-  amenityAt,
   amenityBlocker,
   averageMood,
-  employeeAt,
   expandBlocker,
   floorsOwned,
   fundingBlocker,
+  headcountLimit,
   isOccupied,
   netCashPerSec,
   nextFloor,
   population,
   promotion,
   promotionBlocker,
+  recruiterFreeInSec,
+  recruiters,
   runningCostPerSec,
+  serverCoverage,
   shieldOf,
   staffed,
-  suits,
   teamBuildingCost,
   unassignedEmployees,
   versionCost,
@@ -48,7 +49,7 @@ export interface Playbook {
   aimsAtWeakness: boolean;
 }
 
-/** Façon de grandir : le pôle principal, et les postes d'appoint (détail dans balance.ts). */
+/** Façon de grandir : le métier principal, et les bureaux d'appoint (détail dans balance.ts). */
 export type Strategy = Record<Engine, readonly number[]> & { lead: Engine; servers: number };
 
 export function strategyOf(lead: Engine, b: Balance): Strategy {
@@ -189,19 +190,17 @@ function spareBrand(x: Situation): number {
   return x.s.resources.brand - (targetAge(x)?.brand ?? 0);
 }
 
-/** Occupe la première zone prête : un employé libre, sinon une recrue. */
+/** Occupe le premier bureau prêt : un employé libre, de préférence du métier, sinon une recrue. */
 function staffZone(x: Situation): Command | null {
   const { s, b, play, plan } = x;
   const zone = s.zones.find(
-    (z) =>
-      z.buildSecondsRemaining === 0 &&
-      z.assignedEmployeeId === null &&
-      canSustain(x, runningCost(x, z.type)),
+    (z) => z.buildSecondsRemaining === 0 && z.assignedEmployeeId === null && !z.hiring && canSustain(x, runningCost(x, z.type)),
   );
   if (!zone) return null;
-  const [free] = unassignedEmployees(s);
+  const idle = unassignedEmployees(s);
+  const free = idle.find((e) => e.role === zone.type) ?? idle[0];
   if (free) return { kind: 'assign', employeeId: free.id, pos: zone.pos };
-  if (population(s) >= s.office.space) return null;
+  if (population(s) >= headcountLimit(s, b) || recruiterFreeInSec(s, b) > 0) return null;
   const { headOf } = b.profiles;
   const star = play.headOfs && zone.type === plan.lead && reached(s, headOf.age) && spareBrand(x) >= headOf.brandCost && canAfford(x, headOf.cashCost) && canSustain(x, headOf.salaryPerSec);
   const profile = star ? 'headOf' : play.recruits;
@@ -215,7 +214,7 @@ function cheerTeam(x: Situation): Command | null {
   return low && canAfford(x, teamBuildingCost(x.s, x.b)) ? { kind: 'teamBuilding' } : null;
 }
 
-/** Promouvoir quelqu'un du pôle principal : autant de production en plus qu'un poste neuf, sans prendre de place. */
+/** Promouvoir quelqu'un du métier principal : autant de production en plus qu'une recrue, sans prendre de place. */
 function promoteLead(x: Situation): Command | null {
   const { s, b, play, plan } = x;
   if (!play.promotes) return null;
@@ -225,50 +224,69 @@ function promoteLead(x: Situation): Command | null {
 }
 
 /**
- * Achète un étage quand son pôle principal est plein et au travail, et que ses revenus en paient
- * les charges ; un niveau facile attend que le joueur soit plus grand que lui.
+ * Achète un étage quand son effectif est presque au complet, et que ses revenus en paient les
+ * charges ; un niveau facile attend que le joueur soit plus grand que lui.
  */
 function expand(x: Situation): Command | null {
-  const { s, b, play, plan, player } = x;
+  const { s, b, play, player } = x;
   const next = nextFloor(s, b);
   if (!next || expandBlocker(s, b)) return null;
-  if (floorsOwned(s) > 0 && areaCells(s.office, plan.lead).some((c) => !amenityAt(s, c) && !employeeAt(s, c))) return null;
+  if (floorsOwned(s) > 0 && s.employees.length < headcountLimit(s, b) * b.competition.fullTeam) return null;
   const firstBills = next.chargesPerSec * b.revenue.billingCycleSec;
   if (!canAfford(x, next.cash + firstBills) || netCashPerSec(s, b) < next.chargesPerSec) return null;
-  return !play.followsPlayer || floorsOwned(player) > floorsOwned(s) ? { kind: 'expand', plan: plan.lead } : null;
+  return !play.followsPlayer || floorsOwned(player) > floorsOwned(s) ? { kind: 'expand' } : null;
 }
 
-/** Dans l'immeuble, installe à chaque étage les aménagements prévus : dans l'espace commun, ou au
- *  bout du pôle principal. */
+/** Dans l'immeuble, installe à chaque étage les aménagements prévus, le long des murs du fond ; et
+ *  des serveurs là où travaillent ses Engineers. */
 function equip(x: Situation): Command | null {
   const { s, b, play, plan } = x;
   if (floorsOwned(s) === 0) return null;
   const servers = s.amenities.filter((a) => a.type === 'servers').length;
   const wanted: AmenityType[] = servers < Math.floor(staffed(s, 'engineering') * plan.servers) ? ['servers', ...play.amenities] : [...play.amenities];
   for (const type of wanted) {
-    const { cost, cashPerSec } = b.amenities[type];
+    const { cost, cashPerSec, size } = b.amenities[type];
     if (!canAfford(x, cost) || !canSustain(x, cashPerSec)) continue;
-    const area = suits(type, 'common', b) ? 'common' : plan.lead;
-    const pos = areaCells(s.office, area).reverse().find((c) => !amenityBlocker(s, type, c, b));
+    const floors = floorsOf(s).filter((floor) => spareCells(x, floor) >= size[0] * size[1] && (type !== 'servers' || needsServer(x, floor)));
+    const pos = floors.flatMap((floor) => floorCells(s.office, floor)).find((c) => !amenityBlocker(s, type, c, b));
     if (pos) return { kind: 'buildAmenity', pos, amenity: type };
   }
   return null;
 }
 
-/** Construit le prochain poste, seulement s'il y a de quoi l'occuper ensuite. */
-function buildZone(x: Situation): Command | null {
-  const { s, b, play } = x;
-  const next = nextCells(x).find(({ type }) => canSustain(x, runningCost(x, type)));
-  if (!next) return null;
-  const vacant = s.zones.filter((z) => z.assignedEmployeeId === null).length + 1;
-  const toRecruit = Math.max(0, vacant - unassignedEmployees(s).length);
-  const cost = b.zones[next.type].buildCost + toRecruit * b.profiles[play.recruits].cashCost;
-  return canAfford(x, cost, next.type) ? { kind: 'buildZone', pos: next.pos } : null;
+/** Cases d'un étage dont les bureaux de tout son effectif n'auront pas besoin. */
+function spareCells({ s, b }: Situation, floor: number): number {
+  const desks = s.zones.filter((z) => z.pos.floor === floor).length;
+  const free = floorCells(s.office, floor).filter((c) => !isOccupied(s, c)).length;
+  return free - Math.max(0, b.offices[s.office.level].floors[floor].headcount - desks);
 }
 
-/** Prochains postes, par ordre d'envie : de quoi lancer le MVP et vendre, les postes d'appoint et
- *  les RH et la Finance visés, puis le pôle principal, enfin des Sales. */
-function nextCells({ s, play, plan }: Situation): { type: ZoneType; pos: GridPos }[] {
+const floorsOf = (s: GameState): number[] => Array.from({ length: s.office.floors }, (_, floor) => floor);
+
+/** Vrai si des Engineers de l'étage attendent un serveur, sans compter ceux en cours d'installation. */
+function needsServer({ s, b }: Situation, floor: number): boolean {
+  const engineers = s.zones.some((z) => z.type === 'engineering' && z.pos.floor === floor);
+  const works = s.amenities.some((a) => a.type === 'servers' && a.cells[0].floor === floor && a.buildSecondsRemaining > 0);
+  return engineers && !works && serverCoverage(s, floor, b) < 1;
+}
+
+/** Crée le prochain pôle, seulement s'il y a de quoi l'occuper ensuite : des gens, ou un recruteur. */
+function buildZone(x: Situation): Command | null {
+  const { s, b, play } = x;
+  if (s.zones.length >= headcountLimit(s, b)) return null;
+  const pole = nextPoles(x).find((type) => canSustain(x, runningCost(x, type)));
+  const pos = pole && deskSpot(x, pole);
+  if (!pole || !pos) return null;
+  const vacant = s.zones.filter((z) => z.assignedEmployeeId === null && !z.hiring).length + 1;
+  const toRecruit = Math.max(0, vacant - unassignedEmployees(s).length);
+  if (toRecruit > recruiters(s, b).length + 1) return null;
+  const cost = b.zones[pole].buildCost + toRecruit * b.profiles[play.recruits].cashCost;
+  return canAfford(x, cost, pole) ? { kind: 'buildZone', pos, pole } : null;
+}
+
+/** Prochains pôles, par ordre d'envie : de quoi lancer le MVP et vendre, les bureaux d'appoint, les
+ *  RH et la Finance visés, puis le métier principal. */
+function nextPoles({ s, b, play, plan }: Situation): ZoneType[] {
   const count = (type: ZoneType) => s.zones.filter((z) => z.type === type).length;
   const short = (type: ZoneType, perStage: readonly number[]) => count(type) < perStage[Math.min(floorsOwned(s), perStage.length - 1)];
   const wanted: ZoneType[] = [];
@@ -278,8 +296,17 @@ function nextCells({ s, play, plan }: Situation): { type: ZoneType; pos: GridPos
   if (short('hr', play.hr)) wanted.push('hr');
   if (short('finance', play.finance)) wanted.push('finance');
   wanted.push(plan.lead, 'sales');
-  return wanted.flatMap((type) => {
-    const pos = areaCells(s.office, type).find((c) => !isOccupied(s, c));
-    return pos ? [{ type, pos }] : [];
-  });
+  return wanted.filter((type) => reached(s, b.zones[type].age));
+}
+
+/** Où créer un pôle : au premier étage qui a de la place, à côté des collègues, loin des murs du
+ *  fond où vont les aménagements. */
+function deskSpot({ s, b }: Situation, type: ZoneType): GridPos | null {
+  const { floors } = b.offices[s.office.level];
+  const floor = floorsOf(s).find((f) => s.zones.filter((z) => z.pos.floor === f).length < floors[f].headcount);
+  if (floor === undefined) return null;
+  const colleagues = s.zones.filter((z) => z.type === type && z.pos.floor === floor);
+  const neighbours = (c: GridPos) => colleagues.filter((z) => Math.abs(z.pos.row - c.row) + Math.abs(z.pos.col - c.col) === 1).length;
+  const free = floorCells(s.office, floor).reverse().filter((c) => !isOccupied(s, c));
+  return free.reduce<GridPos | null>((best, c) => (best && neighbours(best) >= neighbours(c) ? best : c), null);
 }

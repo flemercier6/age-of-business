@@ -1,7 +1,7 @@
 import type { Balance } from '../config/balance';
 import type { Client } from './client';
 import type { GameState } from './gamestate';
-import { measureShield, poachTargets, population, revenuePerSec, shieldOf } from './selectors';
+import { headcountLimit, measureShield, poachTargets, population, revenuePerSec, shieldOf } from './selectors';
 import { hire, leave } from './simulation';
 import type { AttackType } from './types';
 
@@ -44,7 +44,7 @@ function strike(attacker: GameState, target: GameState, type: AttackType, streng
       const targets = poachTargets(target, b).filter(() => Math.random() >= loyalty);
       for (const e of targets) {
         leave(target, e);
-        if (population(attacker) < attacker.office.space) hire(attacker, e.profile, b);
+        if (population(attacker) < headcountLimit(attacker, b)) hire(attacker, e.profile, b);
       }
       return targets.length;
     }

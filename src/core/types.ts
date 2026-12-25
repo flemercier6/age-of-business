@@ -15,7 +15,7 @@ export interface GridPos extends TilePos {
   floor: number;
 }
 
-/** Les départements, donc les pôles des locaux. RH et Finance n'ont le leur que dans l'immeuble. */
+/** Les pôles, donc les métiers : celui d'un employé est celui du bureau qu'il occupe. */
 export type ZoneType = 'engineering' | 'marketing' | 'sales' | 'hr' | 'finance';
 
 /** Les trois moteurs de clients, donc les trois façons de gagner : chacun est porté par un pôle. */
@@ -45,9 +45,6 @@ export type AmenityType =
 
 /** Les locaux : le garage, puis un immeuble dont on achète les étages un par un. */
 export type OfficeLevel = 'garage' | 'office';
-
-/** Plan d'un étage : dans l'immeuble, il porte le nom du pôle qui a la grande salle. */
-export type FloorPlan = 'garage' | Engine;
 
 /** Imprévus qui frappent les deux entreprises en même temps (voir incident.ts). */
 export type IncidentType = 'outage' | 'badBuzz' | 'headhunter' | 'audit' | 'priceWar' | 'boom';

@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/gamestate';
+import { floorCells } from '../core/office';
 import { amenityAt, zoneAt } from '../core/selectors';
-import { posEquals, type GridPos, type TilePos } from '../core/types';
+import { posEquals, type GridPos, type TilePos, type ZoneType } from '../core/types';
 import type { Projection } from './projection/Projection';
 import { STOREY, type SpriteKey } from './spriteManifest';
 import { addSprite, ease, placeSprite } from './sprites';
-import { CARPET_ALPHA, COLORS, DEPTH, DPR, OUTSIDE_TINT } from './theme';
+import { COLORS, DEPTH, DPR, OUTSIDE_TINT, POLE_TILE_ALPHA, ZONE_DOT } from './theme';
 
 type Pt = { x: number; y: number };
 
@@ -15,8 +16,8 @@ const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.
 const FLOOR_ROOMS: SpriteKey[] = ['room_office', 'room_loft', 'room_studio'];
 
 /**
- * Dessine les alentours, la pièce (sol, murs, fenêtres, porte) et les tapis des pôles, images
- * pré-rendues, puis les repères des places libres et la surbrillance de la case survolée.
+ * Dessine les alentours et la pièce (sol, murs, fenêtres, porte), images pré-rendues, puis la dalle
+ * de couleur de chaque pôle, les repères des places libres et la surbrillance de la case survolée.
  *
  * Dans l'immeuble on regarde un étage à la fois : la pièce ne bouge pas à l'écran, c'est
  * la rue qui descend, et les façades des étages du dessous apparaissent sous la pièce.
@@ -27,7 +28,6 @@ export class BoardRenderer {
   /** Hauteur affichée, en étages : rejoint l'étage regardé comme un ascenseur. */
   private altitude = 0;
   private room: Phaser.GameObjects.Image;
-  private carpet: Phaser.GameObjects.Image;
   private marks: Phaser.GameObjects.Graphics;
   private outline: Phaser.GameObjects.Graphics;
 
@@ -37,7 +37,6 @@ export class BoardRenderer {
   ) {
     this.outside = addSprite(scene, layer, 'outside_garage').setDepth(DEPTH.outside).setTint(OUTSIDE_TINT);
     this.room = addSprite(scene, layer, 'room_garage').setDepth(DEPTH.room);
-    this.carpet = addSprite(scene, layer, 'carpet_garage').setDepth(DEPTH.carpet);
     this.marks = scene.add.graphics().setDepth(DEPTH.floorMarks);
     this.outline = scene.add.graphics().setDepth(DEPTH.outline);
     layer.add([this.marks, this.outline]);
@@ -60,27 +59,22 @@ export class BoardRenderer {
     placeSprite(this.outside, `outside_${level}`, origin.x, origin.y + this.altitude * STOREY * w, w);
     this.syncStoreys(origin, w);
     placeSprite(this.room, level === 'garage' ? 'room_garage' : FLOOR_ROOMS[floor % FLOOR_ROOMS.length], origin.x, origin.y, w);
-    placeSprite(this.carpet, `carpet_${state.office.plans[floor]}`, origin.x, origin.y, w);
-    this.carpet.setAlpha(CARPET_ALPHA[level]);
 
     this.marks.clear();
     this.outline.clear();
-    const { rows, cols } = state.office;
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const pos = { floor, row, col };
-        const hovered = hoveredTile !== null && posEquals(hoveredTile, pos);
-        const zone = zoneAt(state, pos);
-        const amenity = zone ? undefined : amenityAt(state, pos);
-        if (amenity) {
-          if (hovered) this.drawOutline(proj, amenity.cells, COLORS.floorMark, 0.9);
-        } else if (!zone) {
-          this.drawFreeTile(proj, pos, hovered);
-        } else if (selectedId !== null && zone.assignedEmployeeId === selectedId) {
-          this.drawOutline(proj, [pos], COLORS.selection, 1);
-        } else if (hovered) {
-          this.drawOutline(proj, [pos], COLORS.floorMark, 0.9);
-        }
+    for (const pos of floorCells(state.office, floor)) {
+      const hovered = hoveredTile !== null && posEquals(hoveredTile, pos);
+      const zone = zoneAt(state, pos);
+      const amenity = zone ? undefined : amenityAt(state, pos);
+      if (zone) this.drawPoleTile(proj, pos, zone.type);
+      if (amenity) {
+        if (hovered) this.drawOutline(proj, amenity.cells, COLORS.floorMark, 0.9);
+      } else if (!zone) {
+        this.drawFreeTile(proj, pos, hovered);
+      } else if (selectedId !== null && zone.assignedEmployeeId === selectedId) {
+        this.drawOutline(proj, [pos], COLORS.selection, 1);
+      } else if (hovered) {
+        this.drawOutline(proj, [pos], COLORS.floorMark, 0.9);
       }
     }
     if (preview.length > 0) this.drawOutline(proj, preview, COLORS.sharedDot, 1, 0.45);
@@ -97,6 +91,12 @@ export class BoardRenderer {
       img.setVisible(i < count);
       placeSprite(img, i === 0 ? 'storey_ground' : 'storey', origin.x, origin.y + (this.altitude - 1 - i) * STOREY * w, w);
     });
+  }
+
+  /** La case d'un pôle, à sa couleur : deux bureaux du même pôle côte à côte forment un seul espace. */
+  private drawPoleTile(proj: Projection, pos: TilePos, type: ZoneType): void {
+    this.marks.fillStyle(ZONE_DOT[type], POLE_TILE_ALPHA);
+    this.marks.fillPoints(proj.tilePolygon(pos), true);
   }
 
   /** Place libre : toute la case, bord à bord avec ses voisines ; au survol, dalle claire et « + ». */

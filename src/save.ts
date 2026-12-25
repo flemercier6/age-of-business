@@ -6,7 +6,7 @@ import type { Race } from './core/race';
  * rechargement ne doit pas la perdre. Changer `VERSION` quand la forme de `Race` ou
  * l'équilibrage change trop pour reprendre une ancienne partie.
  */
-const VERSION = 7;
+const VERSION = 8;
 const RACE_KEY = 'aob-race';
 const LEVEL_KEY = 'aob-level';
 

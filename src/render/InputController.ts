@@ -10,7 +10,7 @@ import { CANVAS, PLAYER_W } from './theme';
 /**
  * Traduit les entrées en Command.
  * - Clic gauche  : sélectionner un employé (sa fiche s'ouvre) / ouvrir un menu — jamais d'assignation.
- * - Clic droit   : assigner l'employé sélectionné à la zone sous le curseur.
+ * - Clic droit   : installer l'employé sélectionné au bureau libre sous le curseur.
  * - R            : pivoter le poste ou l'aménagement survolé (à défaut, celui de l'employé sélectionné).
  * - ESPACE       : pause.
  * GameScene filtre drag vs clic et appelle handleClick / handleRightClick.
@@ -137,7 +137,8 @@ export class InputController {
         this.hud.flash(`En construction — encore ${Math.ceil(zone.buildSecondsRemaining)}s`);
         return;
       }
-      this.hud.openRecruitMenu(zone);
+      if (zone.hiring) this.hud.flash('Recrutement en cours', 2500, true);
+      else this.hud.openDeskMenu(zone);
       return;
     }
 

@@ -24,8 +24,8 @@ export const BALANCE = {
    * - `funding` : sa levée de fonds, une seule fois et seulement pendant cet âge. `cash` arrive
    *               d'un coup, et `share` de ce que paie chaque client part chez les investisseurs,
    *               jusqu'à la fin. Il faut un pôle Finance, qui négocie cette part ;
-   * - tout ce qui porte son nom dans un champ `age` ci-dessous : profils, aménagements, paliers du
-   *   produit, coups bas et leur parade.
+   * - tout ce qui porte son nom dans un champ `age` ci-dessous : pôles, profils, aménagements,
+   *   paliers du produit, coups bas et leur parade.
    */
   ages: {
     garage: { cash: 0, tech: 0, brand: 0, floors: 0, funding: null },
@@ -73,8 +73,9 @@ export const BALANCE = {
   },
 
   /**
-   * Profils de recrutement disponibles depuis les départements.
-   * Chaque recrue est directement assignée à la zone depuis laquelle on recrute.
+   * Profils qu'on peut recruter, pour un bureau vide. Seuls le CEO et les RH recrutent, une personne
+   * à la fois chacun : `hiringSec` est le temps qu'y passe le CEO ou un Manager des RH (la moitié
+   * pour un Head of, le double pour un stagiaire).
    */
   profiles: {
     stagiaire: {
@@ -86,6 +87,7 @@ export const BALANCE = {
       productionMultiplier: 0.5,
       /** Durée moyenne avant son départ, à un bonheur de 3/5 (voir `happiness`). */
       staySec: 450,
+      hiringSec: 10,
     },
     manager: {
       age: 'garage',
@@ -95,6 +97,7 @@ export const BALANCE = {
       /** Production nominale. */
       productionMultiplier: 1.0,
       staySec: 1200,
+      hiringSec: 20,
     },
     headOf: {
       age: 'scaleup',
@@ -105,8 +108,16 @@ export const BALANCE = {
       /** La zone produit au double du rythme nominal. */
       productionMultiplier: 2.0,
       staySec: 2400,
+      hiringSec: 40,
     },
   },
+
+  /**
+   * Changer de métier. Un employé peut passer dans un bureau libre d'un autre pôle (gratuit), ou
+   * garder le sien, qui change alors de pôle avec lui (`cost`). Dans les deux cas il se forme
+   * pendant `trainingSec`, sans rien produire.
+   */
+  roleChange: { cost: 150, trainingSec: 20 },
 
   /**
    * Bonheur : de 1 (furieux) à 5 (ravi) pour chaque recrue. Un départ est tiré
@@ -129,13 +140,12 @@ export const BALANCE = {
   },
 
   /**
-   * Aménagements : posés sur des cases libres, dans l'espace commun ou à la place de postes.
+   * Aménagements : posés sur des cases libres, où l'on veut.
    * - `size`       : [rangées, colonnes] occupées, d'un seul tenant ;
    * - `mood`       : niveaux d'humeur en plus pour les équipes de l'étage ;
    * - `output`     : part de production en plus, pour ceux que désigne `reach` ;
-   * - `reach`      : 'floor' = son étage, 'pole' = le pôle où il tient tout entier, à cet étage,
-   *                  'engineering' = idem, et il ne se construit qu'en Engineering,
-   *                  'company' = tous les étages ;
+   * - `reach`      : 'floor' = toutes les équipes de son étage, 'company' = tous les étages,
+   *                  'engineering' = `serversFor` Engineers de son étage par exemplaire ;
    * - `unique`     : un seul exemplaire là où il a un effet, sinon autant qu'on veut,
    *                  dans la limite des cases libres ;
    * - `cashPerSec` : coût de fonctionnement, en continu dès la mise en service ;
@@ -147,17 +157,20 @@ export const BALANCE = {
     pingPong: { age: 'startup', cost: 350, cashPerSec: 0, size: [1, 2], mood: 0.7, output: 0, reach: 'floor', unique: true },
     lounge: { age: 'startup', cost: 500, cashPerSec: 0, size: [2, 2], mood: 1, output: 0, reach: 'floor', unique: true },
     kitchen: { age: 'scaleup', cost: 700, cashPerSec: 0, size: [2, 2], mood: 1.3, output: 0, reach: 'floor', unique: true },
-    phoneBox: { age: 'startup', cost: 400, cashPerSec: 0, size: [1, 1], mood: 0, output: 0.1, reach: 'pole', unique: true },
-    meetingRoom: { age: 'scaleup', cost: 900, cashPerSec: 0, size: [1, 2], mood: 0, output: 0.2, reach: 'pole', unique: true },
+    phoneBox: { age: 'startup', cost: 400, cashPerSec: 0, size: [1, 1], mood: 0, output: 0.1, reach: 'floor', unique: true },
+    meetingRoom: { age: 'scaleup', cost: 900, cashPerSec: 0, size: [1, 2], mood: 0, output: 0.15, reach: 'floor', unique: true },
     amphi: { age: 'corpo', cost: 2500, cashPerSec: 0, size: [2, 3], mood: 0, output: 0.25, reach: 'company', unique: true },
     servers: { age: 'startup', cost: 400, cashPerSec: 1, size: [1, 1], mood: 0, output: 0.5, reach: 'engineering', unique: false },
   },
+  /** Engineers équipés par un serveur. */
+  serversFor: 2,
   /** Durée des travaux d'un aménagement, en secondes. */
   amenityBuildTimeSec: 20,
 
-  /** Zones de département (1 case = 1 zone = 1 employé max). */
+  /** Les pôles : 1 case, 1 bureau, 1 employé au plus. On les crée où l'on veut, dès leur `age`. */
   zones: {
     engineering: {
+      age: 'garage',
       buildCost: 250,
       /** Durée de construction en secondes. */
       buildTimeSec: 35,
@@ -165,6 +178,7 @@ export const BALANCE = {
       techPerSec: 1 / 3,
     },
     marketing: {
+      age: 'garage',
       buildCost: 350,
       buildTimeSec: 35,
       /** BRAND produite par seconde (se stabilise à brandPerSec / brand.erosionPerSec). */
@@ -174,29 +188,29 @@ export const BALANCE = {
       clientsPerSecPerBrand: 0.0043,
     },
     sales: {
+      age: 'garage',
       buildCost: 350,
       buildTimeSec: 35,
-      baseClientsPerSec: 1 / 27,
+      baseClientsPerSec: 1 / 30,
       /** Bonus d'acquisition par point de BRAND, pour TOUS les Sales à la fois... */
       brandMultiplierPerBrand: 0.025,
       /** ... jusqu'à ce niveau de BRAND : au-delà, on les connaît déjà. */
       brandForMaxBonus: 40,
     },
-    /** RH : elles gardent l'équipe. Leur pôle n'existe que dans l'immeuble. */
+    /** RH : elles recrutent (`profiles.*.hiringSec`) et gardent l'équipe. */
     hr: {
+      age: 'startup',
       buildCost: 350,
       buildTimeSec: 35,
       /** Recrues suivies par un poste ; au-delà, l'effet sur le moral se dilue. */
       recruitsPerDesk: 15,
       /** Ralentissement de l'usure du moral quand toute l'équipe est suivie. */
       moodLossCut: 0.5,
-      /** Temps pour remplacer un départ, au prix d'embauche normal. */
-      hiringSec: 20,
-      /** CASH auquel elles ne touchent pas pour embaucher. */
+      /** CASH auquel elles ne touchent pas pour remplacer un départ. */
       cashReserve: 500,
       /** Augmentation : une prime, en part du prix d'embauche ; l'humeur remonte au maximum. */
       raiseShare: 0.5,
-      /** Licenciement : l'indemnité, en part du prix d'embauche. Le poste disparaît avec la personne. */
+      /** Licenciement : l'indemnité, en part du prix d'embauche. Le bureau disparaît avec la personne. */
       severanceShare: 0.5,
       /** Promotion : temps passé à son poste avant d'y prétendre. Elle coûte l'écart entre les deux
        *  prix d'embauche, BRAND comprise ; l'humeur remonte au maximum. */
@@ -207,6 +221,7 @@ export const BALANCE = {
     /** Finance : elle permet de lever des fonds (`ages.*.funding`) et tient les comptes. Chaque effet
      *  est donné par poste tenu par un Manager, jusqu'à un maximum. */
     finance: {
+      age: 'startup',
       buildCost: 350,
       buildTimeSec: 35,
       /** Baisse de la part demandée par les investisseurs. */
@@ -243,7 +258,7 @@ export const BALANCE = {
     ],
     /** Nouvelles versions, sans limite : chacune fait venir des clients toute seule, pour
      *  toujours, et coûte `techCostStep` de plus que la précédente. */
-    versions: { age: 'startup', techCost: 160, techCostStep: 45, clientsPerSec: 0.12 },
+    versions: { age: 'startup', techCost: 160, techCostStep: 32, clientsPerSec: 0.13 },
   },
 
   /** Réputation (BRAND). */
@@ -253,38 +268,24 @@ export const BALANCE = {
   },
 
   /**
-   * Les locaux. L'ESPACE vient d'eux : c'est le nombre de cases des pôles, chacune
-   * prise par un poste ou par un aménagement.
-   *
-   * `plans` : une chaîne par rangée, une lettre par case. Chaque case appartient
-   * à un pôle et ne reçoit que des postes de ce pôle.
-   *   E = Engineering, M = Marketing, S = Sales, R = RH, F = Finance, C = espace commun, à meubler
-   * Les zones se touchent, sans allée, et chacune forme un rectangle.
-   * Les tapis sont des images pré-rendues : après une modification, relancer
-   * `tools/art/render.py room carpet` (il lit ces plans).
+   * Les locaux : `size` = [rangées, colonnes] par étage, chaque case recevant un bureau ou un
+   * morceau d'aménagement. `headcount` : employés que chaque étage autorise en plus, moins que de
+   * cases, donc le reste sert aux aménagements. `chargesPerSec` se paie en continu, même vide.
+   * L'immeuble s'achète étage par étage.
    */
   offices: {
     garage: {
-      plans: { garage: ['SS', 'EM'] },
-      floors: [{ cash: 0, chargesPerSec: 0 }],
+      size: [2, 2],
+      floors: [{ cash: 0, chargesPerSec: 0, headcount: 4 }],
     },
-    /**
-     * L'immeuble : on l'achète étage par étage, en choisissant pour chacun le pôle qui a la
-     * grande salle. C'est là que se décide la stratégie.
-     * `chargesPerSec` se paie en continu, même quand l'étage est vide.
-     */
     office: {
-      plans: {
-        sales: ['SSSSS', 'SSSSS', 'CCCCF', 'CCCCF', 'EEMMR', 'EEMMR'],
-        marketing: ['MMMMM', 'MMMMM', 'CCCCF', 'CCCCF', 'EESSR', 'EESSR'],
-        engineering: ['EEEEE', 'EEEEE', 'CCCCF', 'CCCCF', 'SSMMR', 'SSMMR'],
-      },
+      size: [6, 5],
       floors: [
-        { cash: 2500, chargesPerSec: 3 },
-        { cash: 8000, chargesPerSec: 9 },
-        { cash: 20000, chargesPerSec: 22 },
-        { cash: 45000, chargesPerSec: 38 },
-        { cash: 80000, chargesPerSec: 56 },
+        { cash: 2500, chargesPerSec: 3, headcount: 20 },
+        { cash: 8000, chargesPerSec: 9, headcount: 20 },
+        { cash: 20000, chargesPerSec: 22, headcount: 20 },
+        { cash: 45000, chargesPerSec: 38, headcount: 20 },
+        { cash: 80000, chargesPerSec: 56, headcount: 20 },
       ],
     },
   },
@@ -375,9 +376,9 @@ export const BALANCE = {
      * - `cashReserve`         : CASH qu'il garde de côté, donc investi trop tard ;
      * - `followsPlayer`       : ne s'agrandit que si le joueur est déjà plus grand que lui ;
      * - `recruits`            : profil embauché d'ordinaire ;
-     * - `headOfs`             : prend des Head of dans son pôle principal dès que sa BRAND suffit ;
-     * - `hr`                  : postes RH visés en tout au garage, puis avec 1, 2... étages ;
-     * - `finance`             : postes Finance visés, de la même façon ;
+     * - `headOfs`             : prend des Head of dans son métier principal dès que sa BRAND suffit ;
+     * - `hr`                  : bureaux RH visés en tout au garage, puis avec 1, 2... étages ;
+     * - `finance`             : bureaux Finance visés, de la même façon ;
      * - `rounds`              : levées de fonds qu'il s'autorise en tout, dès qu'il le peut ;
      * - `promotes`            : fait promouvoir ses équipes par les RH dès qu'il le peut ;
      * - `upgrades`            : paliers du MVP qu'il pense à acheter ;
@@ -413,7 +414,7 @@ export const BALANCE = {
         followsPlayer: true,
         recruits: 'manager',
         headOfs: false,
-        hr: [0],
+        hr: [0, 0, 1],
         finance: [0, 0, 1],
         rounds: 1,
         promotes: false,
@@ -430,7 +431,7 @@ export const BALANCE = {
         followsPlayer: false,
         recruits: 'manager',
         headOfs: false,
-        hr: [0, 0, 1],
+        hr: [0, 0, 1, 2],
         finance: [0, 1],
         rounds: 2,
         promotes: true,
@@ -477,16 +478,18 @@ export const BALANCE = {
       },
     },
     /**
-     * Les trois façons de grandir. Le concurrent en tire une au hasard à chaque partie. Son
-     * pôle principal a la grande salle de tous ses étages, et la remplit ; les nombres sont les
-     * postes d'appoint visés en tout au garage, puis avec 1, 2... étages.
-     * - `servers` : serveurs par poste d'Engineering, là où il a la grande salle.
+     * Les trois façons de grandir. Le concurrent en tire une au hasard à chaque partie. Les nombres
+     * sont les bureaux visés en tout au garage, puis avec 1, 2... étages ; tout le reste de
+     * l'effectif va à son métier principal.
+     * - `servers` : serveurs par bureau d'Engineering.
      */
     strategies: {
       sales: { sales: [1], engineering: [1, 2, 3], marketing: [1, 1, 2, 4, 5], servers: 0 },
       marketing: { sales: [2], engineering: [1, 2, 3], marketing: [1], servers: 0 },
       engineering: { sales: [2, 4], engineering: [1], marketing: [1, 1, 2, 3], servers: 0.5 },
     },
+    /** Part de l'effectif permis qu'il lui faut avant d'acheter un étage de plus. */
+    fullTeam: 0.9,
     /** Une dépense continue (Marketing, serveur) n'est lancée que si le revenu la
      *  couvre, ou si la caisse peut la payer pendant ce temps (secondes). */
     runwaySec: 240,

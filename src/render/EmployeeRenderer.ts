@@ -4,7 +4,8 @@ import type { GameState } from '../core/gamestate';
 import { BALANCE } from '../config/balance';
 import { expectedStaySec, moodLevel, moodOf, unassignedEmployees } from '../core/selectors';
 import { drawSmiley } from '../ui/smiley';
-import { posEquals, type GridPos, type Rotation, type ZoneType } from '../core/types';
+import { posEquals, type GridPos, type Rotation } from '../core/types';
+import type { Zone } from '../core/zone';
 import { formatStay } from '../ui/format';
 import { Pill, pillFontSize } from './Pill';
 import type { Projection } from './projection/Projection';
@@ -19,8 +20,8 @@ import {
   LABEL_FONT,
   LAYOUT,
   LEAVE_MS,
+  nameOf,
   PLAYER_W,
-  PROFILE_LABEL,
   ROTATE_HOP,
   ZONE_DOT,
   ZONE_LABEL,
@@ -142,7 +143,7 @@ export class EmployeeRenderer {
       // Cases trop petites pour les noms : le joueur garde au moins les smileys.
       v.pill.setVisible(named || (mood !== null && this.benchLayer !== null));
       const depth = DEPTH.pill(d) + (selected || hovered ? 100 : 0);
-      const label = named ? PROFILE_LABEL[emp.profile] + (hovered ? this.hoverDetails(emp, zone.type) : '') : '';
+      const label = named ? nameOf(emp) + (hovered ? this.hoverDetails(emp, zone) : '') : '';
       const size = pillFontSize(w, zoom);
       // Un employé furieux s'agite : il peut partir d'une seconde à l'autre.
       const shake = mood === 1 && !state.paused ? (Math.sin(this.clockMs / 55) * size * 0.1) / zoom : 0;
@@ -158,10 +159,11 @@ export class EmployeeRenderer {
     }
   }
 
-  /** Au survol, l'étiquette précise le département et la durée de présence probable. */
-  private hoverDetails(emp: Employee, zoneType: ZoneType): string {
+  /** Au survol, l'étiquette précise le métier et la durée de présence probable. */
+  private hoverDetails(emp: Employee, zone: Zone): string {
+    if (zone.trainingSec > 0) return ` · en formation ${ZONE_LABEL[zone.type]}`;
     const stay = expectedStaySec(emp.profile, emp.happiness, BALANCE);
-    return ` · ${ZONE_LABEL[zoneType]}` + (stay === Infinity ? '' : ` · reste ~${formatStay(stay)}`);
+    return ` · ${ZONE_LABEL[zone.type]}` + (stay === Infinity ? '' : ` · reste ~${formatStay(stay)}`);
   }
 
   /** Départ : la figurine s'envole en s'effaçant. */

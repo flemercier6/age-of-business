@@ -182,6 +182,12 @@ html, body {
 #person button { padding: 6px 9px; }
 #person small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
 #person button.confirm { border-color: var(--bad); color: var(--bad); }
+/* Changer de rôle : les cinq métiers, le sien entouré. */
+.roles { display: flex; flex-wrap: wrap; gap: 5px; }
+.roles[hidden], #person button[hidden] { display: none; }
+.roles button { flex: 1 1 30%; font-size: 12px; }
+.roles button.current { opacity: 1; background: var(--border); }
+.roles small { flex-basis: 100%; }
 
 /* ---- Buttons ---- */
 button {
@@ -221,8 +227,17 @@ button .cost { color: var(--muted); float: right; }
 .amenities { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .amenities button { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; font-size: 12px; text-align: left; }
 .amenities small { color: var(--muted); font-size: 11px; }
+.amenities .count { padding: 0 6px; border-radius: 8px; background: var(--border); font-size: 11px; }
+.options .row { display: flex; gap: 6px; }
+.options .row button { flex: 1; }
 
 /* Protections : une fiche par coup bas possible, sa jauge, et la mesure à acheter. */
+.modal.side { width: min(520px, calc(100% - 16px)); }
+.modal.side .amenities { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
+/* Sur grand écran, le menu d'une case s'ouvre du côté du concurrent : on voit ce qu'on aménage. */
+@media (min-width: 1100px) {
+  #overlay:has(.side) { justify-content: flex-end; padding-right: 12px; }
+}
 .modal.wide { width: min(640px, calc(100% - 16px)); }
 .protections { margin: 0 0 14px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 22px; }
 .protections li { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr auto; gap: 5px 10px; font-size: 13px; }
@@ -236,15 +251,6 @@ button .cost { color: var(--muted); float: right; }
 .start-menu button { display: flex; flex-direction: column; gap: 2px; }
 .start-menu small { color: var(--muted); font-size: 11px; }
 button.picked { border-color: var(--accent); }
-.floor-menu button[data-plan] { display: grid; grid-template-columns: 74px 1fr; gap: 12px; align-items: center; }
-.plan { display: grid; border: 1px solid var(--border); }
-.plan i { aspect-ratio: 1; opacity: 0.85; }
-.p-sales { background: var(--sales); }
-.p-mkt { background: var(--mkt); }
-.p-eng { background: var(--eng); }
-.p-hr { background: var(--hr); }
-.p-fin { background: var(--fin); }
-.p-common { background: var(--border); }
 .modal p.note { margin: 10px 0 0; font-size: 11px; }
 
 .zone-eng   { border-left: 4px solid var(--eng); }
@@ -414,7 +420,9 @@ button.picked { border-color: var(--accent); }
   #controls .cost { display: block; float: none; }
   #controls .hint, #btn-rotate:disabled { display: none; }
 
-  #person { left: 6px; right: 6px; bottom: 60px; width: auto; }
+  .wide-only { display: none; }
+  .nowrap { white-space: nowrap; }
+  #person { left: 6px; right: 6px; bottom: calc(var(--bar, 72px) + 6px); width: auto; }
   #overlay { inset: 80px 0 62px; }
   .modal { padding: 12px 14px; }
   .modal h2 { font-size: 15px; }

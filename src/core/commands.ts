@@ -3,10 +3,9 @@ import { ageBlocker, advanceBlocker, nextAge } from './ages';
 import { createAmenity } from './amenity';
 import type { Employee } from './employee';
 import type { GameState } from './gamestate';
-import { addFloor, areaCells, createOffice, poleAt } from './office';
+import { createOffice, inside } from './office';
 import {
   amenityBlocker,
-  amenityPole,
   expandBlocker,
   findSpot,
   fireBlocker,
@@ -17,20 +16,21 @@ import {
   moodLevel,
   moodOf,
   nextFloor,
+  poleBlocker,
   promotion,
   promotionBlocker,
   raiseBlocker,
   raiseCost,
   recruitBlocker,
   recruits,
+  roleBlocker,
   severance,
-  suits,
   teamBuildingCost,
   versionCost,
   zoneAt,
 } from './selectors';
-import { closeDesk, dismiss, recruitAt, sit } from './simulation';
-import type { AmenityType, AttackType, EmployeeProfile, Engine, GridPos, Rotation } from './types';
+import { closeDesk, dismiss, learn, sit, startHiring, vacate } from './simulation';
+import type { AmenityType, AttackType, EmployeeProfile, GridPos, Rotation, ZoneType } from './types';
 import { createZone } from './zone';
 
 /**
@@ -39,9 +39,10 @@ import { createZone } from './zone';
  * là qu'est centralisée la règle "aucun ordre pendant la pause".
  */
 export type Command =
-  | { kind: 'buildZone'; pos: GridPos }
+  | { kind: 'buildZone'; pos: GridPos; pole: ZoneType }
   | { kind: 'assign'; employeeId: number; pos: GridPos }
   | { kind: 'unassign'; employeeId: number }
+  | { kind: 'changeRole'; employeeId: number; role: ZoneType }
   | { kind: 'recruit'; profile: EmployeeProfile; zoneId: number }
   | { kind: 'teamBuilding' }
   | { kind: 'raise'; employeeId: number }
@@ -54,7 +55,7 @@ export type Command =
   | { kind: 'launchMvp'; mvpType: 'saas' | 'ai' }
   | { kind: 'upgradeMvp' }
   | { kind: 'releaseVersion' }
-  | { kind: 'expand'; plan: Engine }
+  | { kind: 'expand' }
   | { kind: 'advanceAge' }
   | { kind: 'raiseFunds' }
   | { kind: 'protect'; against: AttackType };
@@ -73,11 +74,13 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
 
   switch (cmd.kind) {
     case 'buildZone':
-      return buildZone(s, cmd.pos, b);
+      return buildZone(s, cmd.pos, cmd.pole, b);
     case 'assign':
-      return assign(s, cmd.employeeId, cmd.pos);
+      return assign(s, cmd.employeeId, cmd.pos, b);
     case 'unassign':
       return unassign(s, cmd.employeeId);
+    case 'changeRole':
+      return changeRole(s, cmd.employeeId, cmd.role, b);
     case 'recruit':
       return recruit(s, cmd.profile, cmd.zoneId, b);
     case 'teamBuilding':
@@ -103,7 +106,7 @@ export function applyCommand(s: GameState, cmd: Command, b: Balance): CommandRes
     case 'releaseVersion':
       return releaseVersion(s, b);
     case 'expand':
-      return expand(s, cmd.plan, b);
+      return expand(s, b);
     case 'advanceAge':
       return advanceAge(s, b);
     case 'raiseFunds':
@@ -138,15 +141,15 @@ function releaseVersion(s: GameState, b: Balance): CommandResult {
   return ok();
 }
 
-/** Installe un poste. Son département est celui du pôle auquel appartient la case. */
-function buildZone(s: GameState, pos: GridPos, b: Balance): CommandResult {
-  const type = poleAt(s.office, pos);
-  if (!type) return fail('Aucun pôle ici');
+/** Crée un pôle sur une case libre : un bureau, à occuper ensuite. */
+function buildZone(s: GameState, pos: GridPos, type: ZoneType, b: Balance): CommandResult {
+  if (!inside(s.office, pos)) return fail('Hors des locaux');
   if (isOccupied(s, pos)) return fail('Case déjà occupée');
-  const cost = b.zones[type].buildCost;
-  if (s.resources.cash < cost) return fail('CASH insuffisant');
-  s.resources.cash -= cost;
-  s.zones.push(createZone(s.nextZoneId++, { ...pos }, type, b.zones[type].buildTimeSec));
+  const blocker = poleBlocker(s, type, b);
+  if (blocker) return fail(blocker);
+  const { buildCost, buildTimeSec } = b.zones[type];
+  s.resources.cash -= buildCost;
+  s.zones.push(createZone(s.nextZoneId++, { ...pos }, type, buildTimeSec));
   return ok();
 }
 
@@ -187,21 +190,19 @@ function rotate(s: GameState, id: number, b: Balance): CommandResult {
   return ok();
 }
 
-function assign(s: GameState, employeeId: number, pos: GridPos): CommandResult {
+/** Installe quelqu'un à un bureau libre : il en prend le métier, quitte à se former. */
+function assign(s: GameState, employeeId: number, pos: GridPos, b: Balance): CommandResult {
   const emp = s.employees.find((e) => e.id === employeeId);
   if (!emp) return fail('Employé introuvable');
   const zone = zoneAt(s, pos);
-  if (!zone) return fail('Aucune zone ici');
-  if (zone.buildSecondsRemaining > 0) return fail('Zone en construction');
-  if (zone.assignedEmployeeId !== null && zone.assignedEmployeeId !== emp.id) {
-    return fail('Zone déjà occupée');
-  }
-  // Libère l'ancienne zone de l'employé (réaffectation).
-  if (emp.assignedZoneId !== null) {
-    const old = s.zones.find((z) => z.id === emp.assignedZoneId);
-    if (old) old.assignedEmployeeId = null;
-  }
-  sit(emp, zone);
+  if (!zone) return fail('Aucun bureau ici');
+  if (zone.assignedEmployeeId === emp.id) return ok();
+  if (zone.buildSecondsRemaining > 0) return fail('Bureau en construction');
+  if (zone.hiring) return fail('Recrutement en cours');
+  if (zone.assignedEmployeeId !== null) return fail('Bureau déjà occupé');
+  const old = s.zones.find((z) => z.id === emp.assignedZoneId);
+  if (old) vacate(old);
+  sit(emp, zone, b);
   return ok();
 }
 
@@ -210,20 +211,34 @@ function unassign(s: GameState, employeeId: number): CommandResult {
   if (!emp) return fail('Employé introuvable');
   if (emp.assignedZoneId === null) return fail('Employé déjà libre');
   const zone = s.zones.find((z) => z.id === emp.assignedZoneId);
-  if (zone) zone.assignedEmployeeId = null;
+  if (zone) vacate(zone);
   emp.assignedZoneId = null;
   return ok();
 }
 
+/** Change le métier d'un employé sans qu'il bouge : son bureau change de pôle avec lui. */
+function changeRole(s: GameState, employeeId: number, role: ZoneType, b: Balance): CommandResult {
+  const emp = s.employees.find((e) => e.id === employeeId);
+  const zone = s.zones.find((z) => z.assignedEmployeeId === employeeId);
+  const blocker = emp ? roleBlocker(s, emp, role, b) : 'Employé introuvable';
+  if (!emp || !zone || blocker) return fail(blocker ?? '');
+  s.resources.cash -= b.roleChange.cost;
+  zone.type = role;
+  learn(emp, zone, b);
+  return ok();
+}
+
+/** Lance un recrutement pour un bureau vide. Il est payé d'avance ; la recrue arrive à la fin. */
 function recruit(s: GameState, profile: EmployeeProfile, zoneId: number, b: Balance): CommandResult {
   const zone = s.zones.find((z) => z.id === zoneId);
-  if (!zone) return fail('Zone introuvable');
-  if (zone.buildSecondsRemaining > 0) return fail('Zone en construction');
-  if (zone.assignedEmployeeId !== null) return fail('Zone déjà occupée');
+  if (!zone) return fail('Bureau introuvable');
+  if (zone.buildSecondsRemaining > 0) return fail('Bureau en construction');
+  if (zone.assignedEmployeeId !== null) return fail('Bureau déjà occupé');
+  if (zone.hiring) return fail('Recrutement en cours');
 
   const blocker = recruitBlocker(s, profile, b);
   if (blocker) return fail(blocker);
-  recruitAt(s, zone, profile, b);
+  startHiring(s, zone, profile, b);
   return ok();
 }
 
@@ -269,6 +284,7 @@ function removeDesk(s: GameState, zoneId: number): CommandResult {
   const zone = s.zones.find((z) => z.id === zoneId);
   if (!zone) return fail('Poste introuvable');
   if (zone.assignedEmployeeId !== null) return fail('Poste occupé');
+  if (zone.hiring) return fail('Recrutement en cours');
   closeDesk(s, zone);
   return ok();
 }
@@ -299,14 +315,14 @@ function launchMvp(s: GameState, mvpType: 'saas' | 'ai', b: Balance): CommandRes
 }
 
 /** Quitte le garage pour le premier étage de l'immeuble, puis en achète un de plus à chaque fois.
- *  `plan` : le pôle qui y aura la grande salle. */
-function expand(s: GameState, plan: Engine, b: Balance): CommandResult {
+ *  Au déménagement, chacun garde sa case : le garage tient dans un coin de l'étage. */
+function expand(s: GameState, b: Balance): CommandResult {
   const next = nextFloor(s, b);
   const blocker = expandBlocker(s, b);
   if (blocker || !next) return fail(blocker ?? 'Tous les étages sont à vous');
   s.resources.cash -= next.cash;
-  if (s.office.level === 'garage') moveIn(s, plan, b);
-  else addFloor(s.office, plan, b);
+  if (s.office.level === 'garage') s.office = createOffice('office', b);
+  else s.office.floors += 1;
   return ok();
 }
 
@@ -342,23 +358,4 @@ function protect(s: GameState, against: AttackType, b: Balance): CommandResult {
   s.resources.tech -= tech;
   s.measures.push(against);
   return ok();
-}
-
-/** Tout le monde emménage dans l'immeuble. Les aménagements d'abord, du plus grand au plus petit,
- *  dans leur pôle ou dans l'espace commun ; puis chaque poste dans son pôle. */
-function moveIn(s: GameState, plan: Engine, b: Balance): void {
-  const { zones } = s;
-  const amenities = s.amenities.map((a) => ({ a, pole: amenityPole(s, a) }));
-  amenities.sort((x, y) => y.a.cells.length - x.a.cells.length);
-  s.office = createOffice(plan, b);
-  s.zones = [];
-  s.amenities = [];
-  for (const { a, pole } of amenities) {
-    const cells = areaCells(s.office, suits(a.type, 'common', b) ? 'common' : pole!);
-    s.amenities.push(Object.assign(a, cells.map((c) => findSpot(s, a.type, c, b)).find((x) => x !== null)));
-  }
-  for (const zone of zones) {
-    zone.pos = areaCells(s.office, zone.type).find((c) => !isOccupied(s, c)) ?? zone.pos;
-    s.zones.push(zone);
-  }
 }

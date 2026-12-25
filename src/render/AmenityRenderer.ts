@@ -2,14 +2,13 @@ import Phaser from 'phaser';
 import { BALANCE } from '../config/balance';
 import type { Amenity, AmenityRotation } from '../core/amenity';
 import type { GameState } from '../core/gamestate';
-import { amenityPole } from '../core/selectors';
 import { posEquals, type GridPos } from '../core/types';
 import { AMENITY_LABEL, amenityEffect } from '../ui/amenityText';
 import { Pill, pillFontSize } from './Pill';
 import { drawProgress } from './progress';
 import type { Projection } from './projection/Projection';
 import { addSprite, ease, placeSprite } from './sprites';
-import { COLORS, DEPTH, ROTATE_HOP, ZONE_DOT, ZONE_LABEL } from './theme';
+import { COLORS, DEPTH, ROTATE_HOP, ZONE_DOT } from './theme';
 
 interface AmenityView {
   /** Nom et effet, au survol. */
@@ -52,7 +51,7 @@ export class AmenityRenderer {
         this.views.set(amenity.id, view);
       }
       const hovered = hoveredTile !== null && amenity.cells.some((c) => posEquals(c, hoveredTile));
-      this.syncAmenity(state, amenity, view, proj, zoom, hovered, deltaMs);
+      this.syncAmenity(amenity, view, proj, zoom, hovered, deltaMs);
     }
     for (const [id, v] of this.views) {
       if (seen.has(id)) continue;
@@ -76,7 +75,6 @@ export class AmenityRenderer {
   }
 
   private syncAmenity(
-    state: GameState,
     amenity: Amenity,
     v: AmenityView,
     proj: Projection,
@@ -107,13 +105,10 @@ export class AmenityRenderer {
       img.setAlpha(1 - v.opened).setDepth(DEPTH.prop(cells[i].row + cells[i].col));
     });
 
-    const pole = amenityPole(state, amenity);
-    const { reach } = BALANCE.amenities[type];
-    const local = pole !== null && (reach === 'pole' || reach === 'engineering');
-    const dot = local ? ZONE_DOT[pole] : COLORS.sharedDot;
+    const dot = BALANCE.amenities[type].reach === 'engineering' ? ZONE_DOT.engineering : COLORS.sharedDot;
     v.pill.setVisible(hovered);
     if (hovered) {
-      const label = `${AMENITY_LABEL[type]} · ${amenityEffect(type, pole ? ZONE_LABEL[pole] : '', BALANCE)}`;
+      const label = `${AMENITY_LABEL[type]} · ${amenityEffect(type, BALANCE)}`;
       v.pill.sync(label, x, y - w * 0.34, pillFontSize(w, zoom), zoom, dot, null, false, DEPTH.pill(front) + 100);
     }
 

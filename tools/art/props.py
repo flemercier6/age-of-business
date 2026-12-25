@@ -633,21 +633,6 @@ def rug(w, d, c='rug', border='rug_d'):
     box((w - .07, d - .07, .008), (0, 0, .0065), c, bevel=.003)
 
 
-def pole_carpet(kind, w, d, k=1.0):
-    """Tapis d'un pole, centre a l'origine, avec son nom sur le bord avant (`k` = taille du nom)."""
-    m, name = {'engineering': ('pole_e', 'ENGINEERING'), 'marketing': ('pole_m', 'MARKETING'),
-               'sales': ('pole_s', 'SALES'), 'hr': ('pole_r', 'RH'), 'finance': ('pole_f', 'FINANCE'), 'common': ('pole_c', 'ESPACE COMMUN')}[kind]
-    band = .17 * k
-    sheet = lambda y0, y1, c: mesh([(-w / 2, y0, .004), (w / 2, y0, .004), (w / 2, y1, .004), (-w / 2, y1, .004)],
-                                   [(0, 1, 2, 3)], c)
-    # Une seule epaisseur et des opacites relatives : le nom reste plus net que le tapis.
-    sheet(-d / 2 + band, d / 2, m + '@.65')
-    sheet(-d / 2, -d / 2 + band, m + '_d@.85')
-    y = -d / 2 + band / 2
-    cyl(.03 * k, .002, (-w / 2 + .11 * k, y, .006), 'linen', bevel=0)
-    text(name, .088 * k, (-w / 2 + .19 * k, y - .044 * k, .007), 'linen')
-
-
 def pole_panel(kind, w=1.4, H=.33):
     """Le tableau de travail d'un pole, accroche au mur (plan XZ, face -Y), centre a l'origine."""
     r = random.Random(5)

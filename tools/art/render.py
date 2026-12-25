@@ -58,18 +58,14 @@ CHAIR = {'engineering': 'navy', 'marketing': 'coral', 'sales': 'sales_d', 'hr': 
 CHAR_YAW = (33, 57, 160, 290)
 
 
-def read_plans():
-    """Plans d'etage de chaque batiment, lus dans balance.ts (seule source)."""
+def read_sizes():
+    """(rangees, colonnes) d'un etage de chaque batiment, lues dans balance.ts (seule source)."""
     with open(os.path.join(ROOT, 'src', 'config', 'balance.ts')) as f:
-        found = re.findall(r"(garage|office): \{\s*plans: \{(.*?)\}", f.read(), re.S)
-    return {level: {name: re.findall(r"'(\w+)'", rows) for name, rows in re.findall(r"(\w+): \[(.*?)\]", plans)}
-            for level, plans in found}
+        found = re.findall(r"(garage|office): \{\s*size: \[(\d+), (\d+)\]", f.read())
+    return {level: (int(rows), int(cols)) for level, rows, cols in found}
 
 
-PLANS = read_plans()
-FIRST = {level: next(iter(plans.values())) for level, plans in PLANS.items()}   # tous les etages ont la meme taille
-SIZE = {level: (len(plan), len(plan[0])) for level, plan in FIRST.items()}      # (rangees, colonnes)
-POLES = {'E': 'engineering', 'M': 'marketing', 'S': 'sales', 'R': 'hr', 'F': 'finance', 'C': 'common'}
+SIZE = read_sizes()
 
 # Largeur de terrain visible autour de chaque piece, en cases
 OUTSIDE = {'garage': 7.6, 'office': 10.8}
@@ -299,21 +295,6 @@ def skirting(x0, x1, y0, y1, m='white'):
     box((.016, y1 - y0, .06), (x0 + .008, (y0 + y1) / 2, .03), m, bevel=.003)
 
 
-def carpets(level, plan):
-    """Un tapis par pole et un pour l'espace commun, bord a bord, sur le rectangle de ses cases. Image a part,
-    cadree comme la piece : son opacite se regle dans le jeu (CARPET_ALPHA, theme.ts)."""
-    k = {'garage': .95, 'office': 1.25}[level]        # taille des noms
-    for letter, kind in POLES.items():
-        cells = [(r, c) for r, line in enumerate(plan) for c, x in enumerate(line) if x == letter]
-        if not cells:                                 # ni RH ni espace commun au garage
-            continue
-        rows, cols = [r for r, _ in cells], [c for _, c in cells]
-        r0, r1, c0, c1 = min(rows), max(rows), min(cols), max(cols)
-        assert len(cells) == (r1 - r0 + 1) * (c1 - c0 + 1), f'le pole {kind} doit former un rectangle'
-        with group(((c0 + c1) / 2, -(r0 + r1) / 2, 0)):
-            P.pole_carpet(kind, c1 - c0 + 1, r1 - r0 + 1, k)
-
-
 # Le batiment, et rien d'autre : murs, fenetres, porte et decoration murale. Tout ce qui se pose
 # au sol prend des cases dans le jeu, donc c'est le joueur qui l'installe.
 def room_garage():
@@ -339,9 +320,8 @@ def room_garage():
 
 
 def hall(level):
-    """La porte donne sur l'espace commun : son milieu, le long du mur gauche."""
-    rows = [r for r, line in enumerate(FIRST[level]) if line[0] == 'C']
-    return -sum(rows) / len(rows)
+    """La porte est au milieu du mur gauche."""
+    return -(SIZE[level][0] - 1) / 2
 
 
 def room_office():
@@ -457,9 +437,6 @@ def assets():
     yield 'outside_office', (lambda: outside.downtown(*extent('office'), WALL_H)), ('office', OUTSIDE['office'])
     for name, ground in (('storey_ground', True), ('storey', False)):
         yield name, (lambda g=ground: outside.storey(*extent('office'), STOREY, g)), ('office', 7.6)
-    for level, plans in PLANS.items():
-        for name, plan in plans.items():
-            yield f'carpet_{name}', (lambda level=level, plan=plan: carpets(level, plan)), (level,)
 
 
 def framing(kind, draft):
@@ -502,7 +479,7 @@ def export(png, webp, fade=False):
 
 
 def room_bounds():
-    for name in PLANS:
+    for name in SIZE:
         x0, x1, y0, y1 = extent(name)
         back, fc, fr = y1 + .13, x1, -y0
         up = kit.COS30 / kit.SQRT2

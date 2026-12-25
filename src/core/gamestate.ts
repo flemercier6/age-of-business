@@ -62,8 +62,6 @@ export interface GameState {
   payrollTimerSec: number;
   /** Secondes restantes de chaque effet en cours (0 = aucun). */
   effects: Record<LastingEffect, number>;
-  /** Temps passé par les RH à chercher un remplaçant (secondes). */
-  hiringSec: number;
   /** Travail qui reste aux RH avant de pouvoir mener une autre promotion (secondes d'un poste). */
   promotionSec: number;
   /** Mesures achetées contre les coups bas. */
@@ -90,6 +88,7 @@ export function createInitialState(balance: Balance): GameState {
     // Les employés de départ sont des cofounders (couleur distinctive).
     employees.push(createEmployee(i + 1, balance.employee.salaryPerSec, balance.happiness.max, true, 1.0, 'cofounder'));
   }
+  employees[0].isCeo = true;
 
   return {
     age: 'garage',
@@ -107,7 +106,6 @@ export function createInitialState(balance: Balance): GameState {
     billingTimerSec: 0,
     payrollTimerSec: 0,
     effects: { outage: 0, priceWar: 0, boom: 0, brandBid: 0, lawsuit: 0, smear: 0, fakeDemos: 0 },
-    hiringSec: 0,
     promotionSec: 0,
     measures: [],
     divertedClients: [],

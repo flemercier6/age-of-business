@@ -56,13 +56,13 @@ export const COLORS = {
   pillText: '#3a3532',
   pillTextSelected: '#ffffff',
   progressTrack: 0xd9d3ca,
-  /** Pastille des aménagements qui profitent à plusieurs pôles. */
+  /** Pastille des aménagements qui profitent à tous les métiers. */
   sharedDot: 0xe0a23c,
   bench: 0x26222b,
   benchLabel: '#b9b0bf',
 };
 
-/** Couleur de pastille des départements, lisible sur une étiquette blanche. */
+/** Couleur de chaque pôle : sa dalle au sol, et sa pastille sur une étiquette blanche. */
 export const ZONE_DOT: Record<ZoneType, number> = {
   engineering: 0x4f7fc9,
   marketing: 0xcf6a58,
@@ -79,27 +79,29 @@ export const ZONE_LABEL: Record<ZoneType, string> = {
   finance: 'Finance',
 };
 
-export const PROFILE_LABEL: Record<EmployeeProfile | 'cofounder', string> = {
+const PROFILE_LABEL: Record<EmployeeProfile | 'cofounder', string> = {
   cofounder: 'Cofounder',
   stagiaire: 'Stagiaire',
   manager: 'Manager',
   headOf: 'Head of',
 };
 
-/** Amplitude du petit saut quand un poste pivote (1 = arrivée d'un employé). */
+/** Nom d'un employé sur son étiquette : son niveau, ou « CEO » pour le cofondateur qui dirige. */
+export const nameOf = (e: { profile: EmployeeProfile | 'cofounder'; isCeo: boolean }): string => (e.isCeo ? 'CEO' : PROFILE_LABEL[e.profile]);
+
+/** Amplitude du petit saut quand un bureau pivote (1 = arrivée d'un employé). */
 export const ROTATE_HOP = 0.3;
 
 /** Durée de l'envol d'un employé qui quitte l'entreprise. */
 export const LEAVE_MS = 700;
 
-/** Opacité des tapis des pôles : le sol reste visible au travers. Plus forte au
- *  bureau, où le rose et le parquet se confondraient. (1 = ~65 % réels, voir pole_carpet.) */
-export const CARPET_ALPHA: Record<OfficeLevel, number> = { garage: 0.7, office: 0.9 };
+/** Opacité de la dalle de couleur sous le bureau d'un pôle : le sol reste visible au travers. */
+export const POLE_TILE_ALPHA = 0.3;
 
 /** Teinte de fin de journée posée sur les alentours : l'œil reste sur la pièce, éclairée. */
 export const OUTSIDE_TINT = 0xcfd0de;
 
-/** Opacité du mobilier d'un département construit mais sans employé. */
+/** Opacité du mobilier d'un bureau construit mais sans employé. */
 export const EMPTY_DESK_ALPHA = 0.5;
 
 /**
@@ -112,7 +114,6 @@ export const DEPTH = {
   /** Façades des étages du dessous, chacune par-dessus la précédente. */
   storey: (floor: number) => -9 + floor * 0.1,
   room: 0,
-  carpet: 1,
   floorMarks: 2,
   outline: 3,
   /** `d` = row + col de la case. */

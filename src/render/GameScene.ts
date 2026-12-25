@@ -14,7 +14,7 @@ import { IsoProjection } from './projection/IsoProjection';
 import { preloadSprites } from './sprites';
 import { AI_W, CANVAS, COLORS, computeBoardLayout, DPR, HUD_BOT_H, HUD_TOP_H, LABEL_FONT, PLAYER_W } from './theme';
 import { ZoneRenderer } from './ZoneRenderer';
-import { areaAt } from '../core/office';
+import { inside } from '../core/office';
 import type { GridPos, OfficeLevel } from '../core/types';
 
 /** Au-delà, les sprites pré-rendus deviennent flous. */
@@ -220,7 +220,7 @@ export class GameScene extends Phaser.Scene {
       floor,
       ...this.projection.screenToTile(world.x, world.y),
     };
-    return areaAt(this.state.office, pos) ? pos : null;
+    return inside(this.state.office, pos) ? pos : null;
   }
 
   private setupCameraInput(): void {

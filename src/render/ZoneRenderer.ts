@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { BALANCE } from '../config/balance';
 import type { GameState } from '../core/gamestate';
 import { posEquals, type GridPos, type Rotation } from '../core/types';
 import type { Zone } from '../core/zone';
@@ -10,13 +11,13 @@ import { addSprite, ease, placeSprite } from './sprites';
 import { DEPTH, EMPTY_DESK_ALPHA, ROTATE_HOP, ZONE_DOT, ZONE_LABEL } from './theme';
 
 interface ZoneView {
-  /** Nom du département, au survol d'un poste sans employé. */
+  /** Nom du pôle, au survol d'un bureau sans employé. */
   pill: Pill;
   build: Phaser.GameObjects.Image;
   /** Objet de métier : baie serveur, moodboard ou paperboard. */
   prop: Phaser.GameObjects.Image;
   chair: Phaser.GameObjects.Image;
-  /** Dossier seul, affiché quand le poste est vu de dos : il passe devant l'employé. */
+  /** Dossier seul, affiché quand le bureau est vu de dos : il passe devant l'employé. */
   chairBack: Phaser.GameObjects.Image;
   desk: Phaser.GameObjects.Image;
   progress: Phaser.GameObjects.Graphics;
@@ -29,10 +30,10 @@ interface ZoneView {
 }
 
 /**
- * Dessine les départements. Trois états lisibles d'un coup d'œil :
+ * Dessine les pôles. Trois états lisibles d'un coup d'œil :
  * - en chantier : cartons, escabeau, barre de progression ;
- * - prêt mais vide : mobilier translucide ;
- * - occupé : mobilier plein et employé à son poste.
+ * - prêt mais vide : mobilier translucide, avec une barre si une recrue est en route ;
+ * - occupé : mobilier plein et employé à son bureau, avec une barre s'il apprend le métier.
  */
 export class ZoneRenderer {
   private views = new Map<number, ZoneView>();
@@ -134,12 +135,14 @@ export class ZoneRenderer {
     const pillVisible = hovered && !active;
     v.pill.setVisible(pillVisible);
     if (pillVisible) {
-      v.pill.sync(ZONE_LABEL[zone.type], x, y - w * 0.34, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], null, false, DEPTH.pill(d) + 100);
+      const label = ZONE_LABEL[zone.type] + (zone.hiring ? ' · recrutement en cours' : '');
+      v.pill.sync(label, x, y - w * 0.34, pillFontSize(w, zoom), zoom, ZONE_DOT[zone.type], null, false, DEPTH.pill(d) + 100);
     }
 
     v.progress.clear();
-    if (building && zone.buildTotalSec > 0) {
-      drawProgress(v.progress, x, y - w * 0.3, w, 1 - zone.buildSecondsRemaining / zone.buildTotalSec, ZONE_DOT[zone.type]);
-    }
+    const bar = (left: number, total: number, top: number): void => drawProgress(v.progress, x, y - w * top, w, 1 - left / total, ZONE_DOT[zone.type]);
+    if (building) bar(zone.buildSecondsRemaining, zone.buildTotalSec, 0.3);
+    else if (zone.hiring) bar(zone.hiring.secondsRemaining, zone.hiring.totalSec, 0.3);
+    else if (zone.trainingSec > 0) bar(zone.trainingSec, BALANCE.roleChange.trainingSec, 0.02);
   }
 }
