@@ -1,115 +1,281 @@
 import Phaser from 'phaser';
+import type { Employee } from '../core/employee';
 import type { GameState } from '../core/gamestate';
-import { unassignedEmployees } from '../core/selectors';
+import { BALANCE } from '../config/balance';
+import { expectedStaySec, moodLevel, moodOf, unassignedEmployees } from '../core/selectors';
+import { drawSmiley } from '../ui/smiley';
+import { posEquals, type GridPos, type Rotation } from '../core/types';
+import type { Zone } from '../core/zone';
+import { formatStay } from '../ui/format';
+import { Pill, pillFontSize } from './Pill';
 import type { Projection } from './projection/Projection';
-import { CANVAS, COLORS, HUD_BOT_H, LAYOUT } from './theme';
+import { SEATS } from './spriteManifest';
+import { addSprite, benchKey, ease, placeSprite } from './sprites';
+import {
+  CANVAS,
+  COLORS,
+  DEPTH,
+  DPR,
+  HUD_BOT_H,
+  LABEL_FONT,
+  LAYOUT,
+  LEAVE_MS,
+  nameOf,
+  PLAYER_W,
+  ROTATE_HOP,
+  ZONE_DOT,
+  ZONE_LABEL,
+} from './theme';
+
+import { Worker } from './Worker';
 
 export type BenchHit = { kind: 'employee'; id: number } | { kind: 'bench' } | null;
 
+interface Seated {
+  worker: Worker;
+  pill: Pill;
+  zoneId: number;
+  rotation: Rotation;
+  /** 1 = vient d'arriver (au-dessus du siège), 0 = assis. */
+  arriving: number;
+}
+
+/** Sous cette largeur à l'écran (itemWidth × zoom), les étiquettes se gêneraient : on ne
+ *  garde que celles du personnage survolé ou sélectionné. */
+const MIN_TILE_FOR_LABELS = 148 * DPR;
+
 /**
  * Dessine les employés :
- * - assignés  : dans l'espace monde (suivent la caméra), triés par profondeur iso.
- * - non assignés : sur le "banc" fixe en bas de l'écran (scrollFactor 0).
+ * - assignés     : assis à leur bureau, dans l'espace monde ;
+ * - non assignés : debout sur le « banc », fixe en bas du plateau joueur.
  */
 export class EmployeeRenderer {
-  private worldG: Phaser.GameObjects.Graphics;
-  private benchG: Phaser.GameObjects.Graphics;
-  private benchLabel: Phaser.GameObjects.Text;
-  private benchSlots: { id: number; x: number; y: number; r: number }[] = [];
-  private benchBand = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  private seated = new Map<number, Seated>();
+  private benched = new Map<number, Phaser.GameObjects.Image>();
+  private benchG: Phaser.GameObjects.Graphics | null = null;
+  private benchLabel: Phaser.GameObjects.Text | null = null;
+  private benchSlots: { id: number; x: number; y: number; w: number; h: number }[] = [];
+  private benchRect: Phaser.Geom.Rectangle | null = null;
+  private clockMs = 0;
 
-  constructor(scene: Phaser.Scene, private readonly showBench = true, screenFixed = false) {
-    this.worldG = scene.add.graphics().setDepth(3);
-    if (screenFixed) this.worldG.setScrollFactor(0);
-    this.benchG = scene.add.graphics().setDepth(5).setScrollFactor(0);
-    const labelSize = Math.max(9, Math.round(11 * Math.min(CANVAS.width, 760) / 760));
+  /** @param benchLayer calque fixe à l'écran ; null = pas de banc (plateau du concurrent). */
+  constructor(
+    private scene: Phaser.Scene,
+    private layer: Phaser.GameObjects.Layer,
+    private benchLayer: Phaser.GameObjects.Layer | null,
+  ) {
+    if (!benchLayer) return;
+    this.benchG = scene.add.graphics().setDepth(0);
     this.benchLabel = scene.add
-      .text(8, 0, 'Banc (non assignés)', {
-        fontFamily: 'monospace',
-        fontSize: `${labelSize}px`,
-        color: COLORS.benchLabel,
-      })
-      .setDepth(5)
-      .setScrollFactor(0);
-    if (!showBench) {
-      this.benchG.setVisible(false);
-      this.benchLabel.setVisible(false);
+      .text(0, 0, '', { fontFamily: LABEL_FONT, fontSize: `${10 * DPR}px`, color: COLORS.benchLabel })
+      .setOrigin(0.5, 0.5)
+      .setDepth(1);
+    benchLayer.add([this.benchG, this.benchLabel]);
+  }
+
+  /** @param working faux quand la partie est arrêtée (pause, fin) : tout le monde se fige. */
+  sync(
+    state: GameState,
+    floor: number,
+    proj: Projection,
+    zoom: number,
+    hoveredTile: GridPos | null,
+    selectedId: number | null,
+    deltaMs: number,
+    working: boolean,
+  ): void {
+    if (working) this.clockMs += deltaMs;
+    this.syncSeated(state, floor, proj, zoom, hoveredTile, selectedId, deltaMs);
+    this.syncBench(state, selectedId);
+  }
+
+  private syncSeated(
+    state: GameState,
+    floor: number,
+    proj: Projection,
+    zoom: number,
+    hoveredTile: GridPos | null,
+    selectedId: number | null,
+    deltaMs: number,
+  ): void {
+    const byId = new Map(state.employees.map((e) => [e.id, e]));
+    const w = proj.itemWidth;
+    const allLabels = w * zoom >= MIN_TILE_FOR_LABELS;
+    const seen = new Set<number>();
+
+    for (const zone of state.zones) {
+      if (zone.pos.floor !== floor) continue;
+      const emp = zone.assignedEmployeeId === null ? undefined : byId.get(zone.assignedEmployeeId);
+      if (!emp) continue;
+      seen.add(emp.id);
+
+      let v = this.seated.get(emp.id);
+      if (!v) {
+        v = {
+          worker: new Worker(this.scene, this.layer, emp.id),
+          pill: new Pill(this.scene, this.layer),
+          zoneId: zone.id,
+          rotation: zone.rotation,
+          arriving: 1,
+        };
+        this.seated.set(emp.id, v);
+      } else if (v.zoneId !== zone.id) {
+        v.zoneId = zone.id;
+        v.rotation = zone.rotation;
+        v.arriving = 1;
+      } else if (v.rotation !== zone.rotation) {
+        v.rotation = zone.rotation;
+        v.arriving = ROTATE_HOP;
+      }
+      v.arriving = ease(v.arriving, 0, deltaMs, 90);
+
+      const d = zone.pos.row + zone.pos.col;
+      const c = proj.tileToScreen(zone.pos);
+      const seat = SEATS[zone.rotation];
+      const x = c.x + seat.dx * w;
+      const y = c.y + seat.dy * w - v.arriving * w * 0.22;
+      v.worker.sync(emp.profile, zone.type, zone.rotation, d, x, y, w, 1 - v.arriving, this.clockMs);
+
+      const selected = emp.id === selectedId;
+      const hovered = hoveredTile !== null && posEquals(hoveredTile, zone.pos);
+      const mood = emp.isCofounder ? null : moodLevel(moodOf(emp, state, BALANCE));
+      const named = allLabels || selected || hovered;
+      // Cases trop petites pour les noms : le joueur garde au moins les smileys.
+      v.pill.setVisible(named || (mood !== null && this.benchLayer !== null));
+      const depth = DEPTH.pill(d) + (selected || hovered ? 100 : 0);
+      const label = named ? nameOf(emp) + (hovered ? this.hoverDetails(emp, zone) : '') : '';
+      const size = pillFontSize(w, zoom);
+      // Un employé furieux s'agite : il peut partir d'une seconde à l'autre.
+      const shake = mood === 1 && !state.paused ? (Math.sin(this.clockMs / 55) * size * 0.1) / zoom : 0;
+      v.pill.sync(label, x + shake, y - w * 0.245, size, zoom, ZONE_DOT[zone.type], mood, selected, depth);
+    }
+
+    for (const [id, v] of this.seated) {
+      if (seen.has(id)) continue;
+      v.pill.destroy();
+      if (byId.has(id)) v.worker.destroy();
+      else this.fadeAway(v.worker, w); // a quitté l'entreprise
+      this.seated.delete(id);
     }
   }
 
-  sync(state: GameState, proj: Projection, selectedId: number | null): void {
-    this.worldG.clear();
-    if (this.showBench) this.benchG.clear();
+  /** Au survol, l'étiquette précise le métier et la durée de présence probable. */
+  private hoverDetails(emp: Employee, zone: Zone): string {
+    if (zone.trainingSec > 0) return ` · en formation ${ZONE_LABEL[zone.type]}`;
+    const stay = expectedStaySec(emp.profile, emp.happiness, BALANCE);
+    return ` · ${ZONE_LABEL[zone.type]}` + (stay === Infinity ? '' : ` · reste ~${formatStay(stay)}`);
+  }
 
-    const byId = new Map(state.employees.map((e) => [e.id, e]));
+  /** Départ : la figurine s'envole en s'effaçant. */
+  private fadeAway(worker: Worker, itemWidth: number): void {
+    this.scene.tweens.add({
+      targets: worker.parts(),
+      y: `-=${itemWidth * 0.3}`,
+      alpha: 0,
+      duration: LEAVE_MS,
+      ease: 'Quad.easeIn',
+      onComplete: () => worker.destroy(),
+    });
+  }
 
-    // Employés assignés — triés par profondeur iso (row+col) dans l'espace monde.
-    const assigned = state.zones
-      .filter((z) => z.assignedEmployeeId !== null)
-      .sort((a, b) => a.pos.row + a.pos.col - (b.pos.row + b.pos.col));
-
-    const r = Math.max(8, proj.tileWidth * 0.16);
-    const lift = r * 0.7;
-    for (const zone of assigned) {
-      const emp = byId.get(zone.assignedEmployeeId as number);
-      const c = proj.tileToScreen(zone.pos);
-      const color = emp?.isCofounder ? COLORS.cofounder : COLORS.zone[zone.type];
-      this.worldG.fillStyle(COLORS.shadow, 0.28);
-      this.worldG.fillEllipse(c.x, c.y, r * 1.5, r * 0.7);
-      this.drawDot(this.worldG, c.x, c.y - lift, r, color, selectedId === zone.assignedEmployeeId);
+  /**
+   * Case du personnage touché par un point MONDE, ou null. Une tête dépasse sur
+   * la case située derrière : sans ce test, cliquer dessus viserait la mauvaise.
+   */
+  characterHitTest(state: GameState, floor: number, proj: Projection, x: number, y: number): GridPos | null {
+    const w = proj.itemWidth;
+    let best: GridPos | null = null;
+    for (const { pos, assignedEmployeeId, rotation } of state.zones) {
+      if (assignedEmployeeId === null || pos.floor !== floor) continue;
+      const c = proj.tileToScreen(pos);
+      const seat = SEATS[rotation];
+      const dx = (x - (c.x + seat.dx * w)) / (w * 0.065);
+      const dy = (y - (c.y + seat.dy * w - w * 0.105)) / (w * 0.1);
+      if (dx * dx + dy * dy > 1) continue;
+      if (!best || pos.row + pos.col > best.row + best.col) best = pos;
     }
+    return best;
+  }
 
-    if (!this.showBench) return;
-
-    // Banc — espace écran fixe, juste au-dessus du footer de contrôles.
+  private syncBench(state: GameState, selectedId: number | null): void {
+    const g = this.benchG;
+    const label = this.benchLabel;
+    if (!g || !label || !this.benchLayer) return;
+    g.clear();
     this.benchSlots = [];
-    const bandY0 = CANVAS.height - HUD_BOT_H - LAYOUT.benchHeight + LAYOUT.benchTop;
-    const slot = LAYOUT.benchSlot;
-    const gap = LAYOUT.benchGap;
-    const benchR = slot * 0.42;
-    const cy = bandY0 + slot / 2;
-
-    this.benchLabel.setPosition(LAYOUT.margin, bandY0 - 16);
-    this.benchBand = { x0: 0, y0: bandY0 - 6, x1: CANVAS.width, y1: bandY0 + slot + 6 };
+    this.benchRect = null;
 
     const free = unassignedEmployees(state);
-    const total = free.length * slot + Math.max(0, free.length - 1) * gap;
-    let x = (CANVAS.width - total) / 2 + slot / 2;
-    for (const emp of free) {
-      const color = emp.isCofounder ? COLORS.cofounder : COLORS.employeeUnassigned;
-      this.drawDot(this.benchG, x, cy, benchR, color, selectedId === emp.id);
-      this.benchSlots.push({ id: emp.id, x, y: cy, r: Math.max(20, benchR + 5) });
-      x += slot + gap;
+    // Un employé en poste est sélectionné : le banc sert de cible pour le libérer.
+    const canRelease = selectedId !== null && !free.some((e) => e.id === selectedId);
+    const visible = free.length > 0 || canRelease;
+    label.setVisible(visible);
+    if (visible) this.drawBench(state, g, label, free, selectedId, canRelease);
+
+    const freeIds = new Set(free.map((e) => e.id));
+    for (const [id, img] of this.benched) {
+      if (freeIds.has(id)) continue;
+      img.destroy();
+      this.benched.delete(id);
     }
   }
 
-  private drawDot(
+  private drawBench(
+    state: GameState,
     g: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    r: number,
-    color: number,
-    selected: boolean,
+    label: Phaser.GameObjects.Text,
+    free: Employee[],
+    selectedId: number | null,
+    canRelease: boolean,
   ): void {
-    if (selected) {
-      g.lineStyle(3, COLORS.selectionRing, 1);
-      g.strokeCircle(x, y, r + 5);
+    const boardW = PLAYER_W;
+    const slot = Math.min(LAYOUT.benchSlot, (boardW - LAYOUT.margin * 4) / Math.max(1, free.length));
+    const h = LAYOUT.benchHeight - 8 * DPR;
+    const labelH = 16 * DPR;
+    label.setText(canRelease ? 'Cliquer ici pour libérer' : 'À placer');
+    const w = Math.max(free.length * slot, label.width) + 20 * DPR;
+    const x0 = boardW / 2 - w / 2;
+    const y0 = CANVAS.height - HUD_BOT_H - LAYOUT.benchHeight;
+    this.benchRect = new Phaser.Geom.Rectangle(x0, y0, w, h);
+
+    g.fillStyle(COLORS.bench, 0.88);
+    g.fillRoundedRect(x0, y0, w, h, 12 * DPR);
+    g.lineStyle(DPR, canRelease ? COLORS.selection : COLORS.floorMark, canRelease ? 0.9 : 0.16);
+    g.strokeRoundedRect(x0, y0, w, h, 12 * DPR);
+    label.setPosition(boardW / 2, y0 + h - labelH / 2 - 1 * DPR);
+
+    const areaH = h - labelH;
+    let x = boardW / 2 - ((free.length - 1) * slot) / 2;
+    for (const emp of free) {
+      const slotX = x - slot / 2;
+      if (emp.id === selectedId) {
+        g.fillStyle(COLORS.selection, 0.28);
+        g.fillRoundedRect(slotX + 2 * DPR, y0 + 4 * DPR, slot - 4 * DPR, areaH - 4 * DPR, 9 * DPR);
+        g.lineStyle(2 * DPR, COLORS.selection, 1);
+        g.strokeRoundedRect(slotX + 2 * DPR, y0 + 4 * DPR, slot - 4 * DPR, areaH - 4 * DPR, 9 * DPR);
+      }
+      let img = this.benched.get(emp.id);
+      if (!img) {
+        img = addSprite(this.scene, this.benchLayer!, benchKey(emp.profile)).setDepth(2);
+        this.benched.set(emp.id, img);
+      }
+      // Une figurine occupe environ 0,26 × 0,17 largeur de case.
+      placeSprite(img, benchKey(emp.profile), x, y0 + areaH - 5 * DPR, Math.min(areaH / 0.26, slot / 0.17));
+      if (!emp.isCofounder) {
+        const faceR = Math.min(slot, areaH) * 0.13;
+        drawSmiley(g, slotX + slot - faceR * 1.7, y0 + faceR * 1.9, faceR, moodLevel(moodOf(emp, state, BALANCE)));
+      }
+      this.benchSlots.push({ id: emp.id, x: slotX, y: y0, w: slot, h });
+      x += slot;
     }
-    g.fillStyle(color, 1);
-    g.fillCircle(x, y, r);
-    g.lineStyle(2, COLORS.dotOutline, 0.4);
-    g.strokeCircle(x, y, r);
   }
 
-  /** Teste si un point ÉCRAN touche un cercle du banc ou la bande du banc. */
+  /** Teste si un point ÉCRAN touche un employé du banc, ou le banc lui-même. */
   benchHitTest(x: number, y: number): BenchHit {
+    if (!this.benchRect?.contains(x, y)) return null;
     for (const s of this.benchSlots) {
-      const dx = x - s.x;
-      const dy = y - s.y;
-      if (dx * dx + dy * dy <= s.r * s.r) return { kind: 'employee', id: s.id };
+      if (x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) return { kind: 'employee', id: s.id };
     }
-    const b = this.benchBand;
-    if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) return { kind: 'bench' };
-    return null;
+    return { kind: 'bench' };
   }
 }

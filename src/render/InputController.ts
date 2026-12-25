@@ -1,18 +1,17 @@
 import Phaser from 'phaser';
 import type { Command } from '../core/commands';
 import type { GameState } from '../core/gamestate';
-import { inBounds } from '../core/office';
-import { employeeAt, zoneAt } from '../core/selectors';
+import { amenityAt, employeeAt, zoneAt } from '../core/selectors';
 import type { GridPos } from '../core/types';
 import type { Hud } from '../ui/Hud';
 import type { EmployeeRenderer } from './EmployeeRenderer';
-import type { Projection } from './projection/Projection';
-import { CANVAS } from './theme';
+import { CANVAS, PLAYER_W } from './theme';
 
 /**
  * Traduit les entrées en Command.
- * - Clic gauche  : sélectionner un employé / ouvrir un menu — jamais d'assignation.
- * - Clic droit   : assigner l'employé sélectionné à la zone sous le curseur.
+ * - Clic gauche  : sélectionner un employé (sa fiche s'ouvre) / ouvrir un menu — jamais d'assignation.
+ * - Clic droit   : installer l'employé sélectionné au bureau libre sous le curseur.
+ * - R            : pivoter le poste ou l'aménagement survolé (à défaut, celui de l'employé sélectionné).
  * - ESPACE       : pause.
  * GameScene filtre drag vs clic et appelle handleClick / handleRightClick.
  */
@@ -21,20 +20,28 @@ export class InputController {
 
   constructor(
     scene: Phaser.Scene,
-    private state: GameState,
+    private getState: () => GameState,
     private dispatch: (cmd: Command) => void,
     private hud: Hud,
-    private getProjection: () => Projection,
+    /** Point écran → case de la grille du joueur, ou null hors grille. */
+    private pickTile: (screenX: number, screenY: number) => GridPos | null,
     private employees: EmployeeRenderer,
-    private camera: Phaser.Cameras.Scene2D.Camera,
   ) {
     const kb = scene.input.keyboard;
     if (kb) {
       kb.addCapture('SPACE');
       kb.on('keydown-SPACE', () => {
-        if (!this.state.gameOver) this.state.paused = !this.state.paused;
+        if (!this.state.gameOver && !this.hud.isModalLocked()) this.state.paused = !this.state.paused;
+      });
+      kb.on('keydown-R', () => {
+        const p = scene.input.activePointer;
+        this.rotateAt(p.x, p.y);
       });
     }
+  }
+
+  private get state(): GameState {
+    return this.getState();
   }
 
   /** Clic gauche confirmé (pas un drag). */
@@ -58,8 +65,8 @@ export class InputController {
       return;
     }
 
-    const pos = this.worldTile(screenX, screenY);
-    if (!pos || !inBounds(this.state.office, pos)) {
+    const pos = this.pickTile(screenX, screenY);
+    if (!pos) {
       this.selectedEmployeeId = null;
       return;
     }
@@ -70,12 +77,27 @@ export class InputController {
   handleRightClick(screenX: number, screenY: number): void {
     if (!this.guardCommon(screenX, screenY)) return;
 
-    const pos = this.worldTile(screenX, screenY);
-    if (pos && inBounds(this.state.office, pos) && this.selectedEmployeeId !== null) {
+    const pos = this.pickTile(screenX, screenY);
+    if (pos && this.selectedEmployeeId !== null) {
       const zone = zoneAt(this.state, pos);
       if (zone) this.dispatch({ kind: 'assign', employeeId: this.selectedEmployeeId, pos });
     }
     this.selectedEmployeeId = null;
+  }
+
+  /** Pivote le poste ou l'aménagement sous le curseur, ou celui de l'employé sélectionné. */
+  private rotateAt(screenX: number, screenY: number): void {
+    if (this.hud.isMenuOpen()) return;
+    const pos = screenX <= PLAYER_W ? this.pickTile(screenX, screenY) : null;
+    const target =
+      (pos && (zoneAt(this.state, pos) ?? amenityAt(this.state, pos))) ??
+      this.state.zones.find((z) => this.selectedEmployeeId !== null && z.assignedEmployeeId === this.selectedEmployeeId);
+    if (target) this.dispatch({ kind: 'rotate', id: target.id });
+  }
+
+  /** Désélectionne un employé qui vient de quitter l'entreprise. */
+  forgetDeparted(): void {
+    if (!this.state.employees.some((e) => e.id === this.selectedEmployeeId)) this.selectedEmployeeId = null;
   }
 
   // ---- Private helpers ----
@@ -83,10 +105,10 @@ export class InputController {
   /** Vérifie les conditions bloquantes communes aux deux types de clic. Retourne false si bloqué. */
   private guardCommon(screenX: number, screenY: number): boolean {
     if (screenX < 0 || screenX > CANVAS.width || screenY < 0 || screenY > CANVAS.height) return false;
-    if (screenX > CANVAS.width / 2) return false; // zone du board IA — ignorer
+    if (screenX > PLAYER_W) return false; // plateau du concurrent — ignorer
     if (this.state.gameOver) return false;
     if (this.hud.isMenuOpen()) {
-      this.hud.closeOverlay();
+      if (!this.hud.isModalLocked()) this.hud.closeOverlay();
       return false;
     }
     if (this.state.paused) {
@@ -94,12 +116,6 @@ export class InputController {
       return false;
     }
     return true;
-  }
-
-  /** Convertit les coordonnées écran en position monde → case grille. */
-  private worldTile(screenX: number, screenY: number): GridPos | null {
-    const world = this.camera.getWorldPoint(screenX, screenY);
-    return this.getProjection().screenToTile(world.x, world.y);
   }
 
   private handleGridLeftClick(pos: GridPos): void {
@@ -121,13 +137,13 @@ export class InputController {
         this.hud.flash(`En construction — encore ${Math.ceil(zone.buildSecondsRemaining)}s`);
         return;
       }
-      const emp = zone.assignedEmployeeId !== null
-        ? this.state.employees.find((e) => e.id === zone.assignedEmployeeId)
-        : undefined;
-      this.hud.openZoneMenu(zone, emp);
+      if (zone.hiring) this.hud.flash('Recrutement en cours', 2500, true);
+      else this.hud.openDeskMenu(zone);
       return;
     }
 
-    this.hud.openBuildMenu(pos);
+    const amenity = amenityAt(this.state, pos);
+    if (amenity) this.hud.openAmenityMenu(amenity);
+    else this.hud.openBuildMenu(pos);
   }
 }

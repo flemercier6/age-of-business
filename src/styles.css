@@ -9,8 +9,10 @@
   --warn: #f9e2af;
   --accent: #89b4fa;
   --eng: #89b4fa;
-  --mkt: #f9e2af;
+  --mkt: #e58f80;
   --sales: #a6e3a1;
+  --hr: #e3a1d6;
+  --fin: #f0c04a;
 }
 
 * { box-sizing: border-box; }
@@ -46,11 +48,11 @@ html, body {
   -webkit-user-select: none;
 }
 
-/* ---- Overlay modal (centred over stage) ---- */
+/* ---- Overlay modal (centré entre les deux barres, qui passent au-dessus) ---- */
 #overlay {
   display: none;
   position: absolute;
-  inset: 0;
+  inset: 62px 0 70px;
   pointer-events: none;
   align-items: center;
   justify-content: center;
@@ -93,6 +95,30 @@ html, body {
   border-bottom: 1px solid transparent;
 }
 
+/* Imprévu annoncé, en cours, ou qui vient de tomber */
+#hud-incident:empty { display: none; }
+#hud-incident {
+  padding: 5px 10px 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(69, 52, 24, 0.92);
+  border-bottom: 1px solid var(--warn);
+}
+#hud-incident strong { color: var(--warn); }
+
+/* Coup bas du concurrent : rouge s'il a porté, vert s'il a été déjoué. */
+#hud-attack:empty { display: none; }
+#hud-attack {
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(74, 27, 42, 0.94);
+  border-bottom: 1px solid var(--bad);
+}
+#hud-attack strong { color: var(--bad); }
+#hud-attack.won { background: rgba(28, 62, 42, 0.94); border-color: var(--good); }
+#hud-attack.won strong { color: var(--good); }
+
 .stat {
   display: flex;
   flex-direction: column;
@@ -100,9 +126,12 @@ html, body {
   padding: 2px 6px;
   border-right: 1px solid var(--border);
 }
+.stat[hidden] { display: none; }
 .stat:last-child { border-right: none; }
 .stat .label { font-size: 8px; color: var(--muted); letter-spacing: 0.5px; text-transform: uppercase; }
 .stat .value { font-size: 14px; font-weight: 700; }
+
+.smiley { width: 1.1em; height: 1.1em; margin-right: 4px; vertical-align: -0.18em; }
 
 .value.good { color: var(--good); }
 .value.bad  { color: var(--bad); }
@@ -133,6 +162,33 @@ html, body {
   text-align: center;
 }
 
+/* ---- Fiche de la recrue sélectionnée, au-dessus de la barre du bas ---- */
+#person {
+  position: fixed;
+  left: 12px;
+  bottom: 84px;
+  z-index: 10;
+  width: 262px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: rgba(24, 24, 37, 0.94);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#person[hidden] { display: none; }
+#person h2 { margin: 0 0 2px; font-size: 14px; }
+#person button { padding: 6px 9px; }
+#person small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
+#person button.confirm { border-color: var(--bad); color: var(--bad); }
+/* Changer de rôle : les cinq métiers, le sien entouré. */
+.roles { display: flex; flex-wrap: wrap; gap: 5px; }
+.roles[hidden], #person button[hidden] { display: none; }
+.roles button { flex: 1 1 30%; font-size: 12px; }
+.roles button.current { opacity: 1; background: var(--border); }
+.roles small { flex-basis: 100%; }
+
 /* ---- Buttons ---- */
 button {
   font-family: inherit;
@@ -159,15 +215,49 @@ button .cost { color: var(--muted); float: right; }
   border-radius: 12px;
   padding: 16px 18px;
   width: min(340px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7);
 }
 .modal h2 { margin: 0 0 4px; font-size: 16px; }
 .modal p  { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .modal .options { display: flex; flex-direction: column; gap: 8px; }
+.modal h3 { margin: 4px 0 -2px; color: var(--muted); font-size: 11px; font-weight: 600; }
+/* Aménagements : deux par ligne, nom, effet puis prix. */
+.amenities { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.amenities button { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; font-size: 12px; text-align: left; }
+.amenities small { color: var(--muted); font-size: 11px; }
+.amenities .count { padding: 0 6px; border-radius: 8px; background: var(--border); font-size: 11px; }
+.options .row { display: flex; gap: 6px; }
+.options .row button { flex: 1; }
+
+/* Protections : une fiche par coup bas possible, sa jauge, et la mesure à acheter. */
+.modal.side { width: min(520px, calc(100% - 16px)); }
+.modal.side .amenities { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
+/* Sur grand écran, le menu d'une case s'ouvre du côté du concurrent : on voit ce qu'on aménage. */
+@media (min-width: 1100px) {
+  #overlay:has(.side) { justify-content: flex-end; padding-right: 12px; }
+}
+.modal.wide { width: min(640px, calc(100% - 16px)); }
+.protections { margin: 0 0 14px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 22px; }
+.protections li { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr auto; gap: 5px 10px; font-size: 13px; }
+.protections .gauge { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.protections .gauge div { height: 100%; background: var(--good); }
+.protections p { grid-column: 1 / -1; margin: 0; font-size: 11px; line-height: 1.45; }
+.protections em { color: var(--text); font-style: normal; }
+.protections button { grid-column: 1 / -1; padding: 6px 9px; font-size: 12px; text-align: left; }
+.protections button.owned { border-color: var(--good); opacity: 1; }
+.protections button.owned .cost { color: var(--good); }
+.start-menu button { display: flex; flex-direction: column; gap: 2px; }
+.start-menu small { color: var(--muted); font-size: 11px; }
+button.picked { border-color: var(--accent); }
+.modal p.note { margin: 10px 0 0; font-size: 11px; }
 
 .zone-eng   { border-left: 4px solid var(--eng); }
 .zone-mkt   { border-left: 4px solid var(--mkt); }
 .zone-sales { border-left: 4px solid var(--sales); }
+.zone-hr    { border-left: 4px solid var(--hr); }
+.zone-fin   { border-left: 4px solid var(--fin); }
 
 .profile-stagiaire { border-left: 4px solid var(--muted); }
 .profile-manager   { border-left: 4px solid var(--accent); }
@@ -192,28 +282,138 @@ button .cost { color: var(--muted); float: right; }
 .win h2 { color: var(--good); }
 
 /* ---- Split-screen side labels ---- */
-#side-labels {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 9;
+/* ---- Ascenseur : les étages de l'immeuble ---- */
+#hud-wrapper > #floors {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 8px;
   pointer-events: none;
-  height: 80px; /* HUD_TOP_H */
-  align-items: flex-end;
 }
-#label-player,
+#floors button {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: auto;
+}
+#floors button.picked { background: var(--accent); color: var(--bg); }
+#floors .vacant {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  min-width: 17px;
+  padding: 1px 4px;
+  border-radius: 9px;
+  background: var(--warn);
+  color: var(--bg);
+  font-size: 10px;
+}
+
+#hud-wrapper > #side-labels {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px;
+  pointer-events: none;
+}
+#side-labels { align-items: flex-start; }
+
+/* Âge du joueur : son emblème, et ce que coûte le suivant. */
+#label-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px 2px 2px;
+  border-radius: 12px;
+  pointer-events: auto;
+}
+#label-player .emblem { width: 52px; height: 52px; transform: scale(1.3); transform-origin: 50% 88%; }
+#label-player strong { display: block; font-size: 13px; }
+#label-player small { color: var(--muted); font-size: 11px; }
+#label-player.ready { border-color: var(--fin); }
+#label-player.ready small { color: var(--fin); }
+.enough, .short { white-space: nowrap; }
+.enough { color: var(--good); }
+.short { color: var(--muted); }
+
 #label-ai {
-  width: 50%;
-  padding: 0 10px 5px;
-  font-size: 9px;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  opacity: 0.55;
+  text-align: right;
+  line-height: 1.5;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(24, 24, 37, 0.78);
+  color: var(--bad);
+  font-size: 11px;
+  white-space: nowrap;
 }
-#label-player { color: var(--accent); text-align: left; }
-#label-ai     { color: var(--bad);    text-align: right; }
+#rival-age { display: block; color: var(--text); }
+
+/* ---- Menu des âges ---- */
+.ages { margin: 10px 0 14px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.ages > li { padding: 0 8px 10px; border-radius: 10px; }
+.ages > li.current { background: #26263a; }
+.ages > li.ahead .emblem { filter: brightness(0.62) saturate(0.7); }
+.ages .emblem { display: block; width: 100%; max-width: 128px; margin: 0 auto -4px; }
+.ages strong { display: block; font-size: 13px; }
+.ages .status { margin: 2px 0 8px; font-size: 11px; line-height: 1.5; }
+.ages .current .status { color: var(--fin); }
+.ages ul { margin: 0; padding: 0; list-style: none; font-size: 11px; line-height: 1.4; }
+.ages ul li { padding: 3px 0; border-top: 1px solid var(--border); }
+/* Le bouton reste sous la main quand la liste défile. */
+.ages ~ .options { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 8px 0 16px; background: var(--panel); }
+.modal.wide:has(.ages) { width: min(760px, calc(100% - 16px)); }
+
+/* ---- Financement : levée de fonds et prêt, côte à côte ---- */
+.offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px 24px; margin: 10px 0 14px; }
+.offers section { display: flex; flex-direction: column; }
+.offers section > h3 { color: var(--text); font-size: 13px; }
+.offers section > p { margin: 8px 0; }
+/* Les deux boutons de signature sont à la même hauteur. */
+.offers [data-part$="-sign"] { margin-top: auto; }
+.offers [data-part$="-sign"] button { width: 100%; text-align: left; }
+.offers .gauge { height: 4px; margin-bottom: 10px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.offers .gauge div { height: 100%; background: var(--good); }
+.amount { margin-top: 12px; color: var(--muted); font-size: 11px; }
+.amount input { display: block; width: 100%; margin: 6px 0 2px; accent-color: var(--fin); cursor: pointer; }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
+.needs { margin: 6px 0 12px; padding: 0; list-style: none; font-size: 12px; }
+.needs li { display: flex; justify-content: space-between; padding: 3px 0; border-top: 1px solid var(--border); color: var(--muted); }
+.needs li b { color: var(--bad); font-weight: 600; }
+.needs li.met b { color: var(--good); }
+.deal small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
+.deal { margin: 12px 0; font-size: 13px; }
+.deal dt { color: var(--muted); font-size: 11px; }
+.deal dd { margin: 1px 0 9px; font-weight: 700; }
+.deal .good { color: var(--good); font-size: 20px; }
+.deal .bad { color: var(--bad); }
+.past { margin: 6px 0 12px; padding-left: 16px; color: var(--muted); font-size: 12px; }
+
+/* ---- Annonce d'un nouvel âge ---- */
+#new-age {
+  position: absolute;
+  inset: 0 38% 0 0;
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(17, 17, 27, 0.8), rgba(17, 17, 27, 0));
+  animation: new-age 3.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+#new-age .emblem { width: min(320px, 60%); }
+#new-age strong { color: var(--fin); font-size: clamp(22px, 3.4vw, 44px); }
+@keyframes new-age {
+  0% { opacity: 0; transform: translateY(26px) scale(0.86); }
+  16%, 76% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes new-age { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
+}
 
 /* ---- Mobile (≤ 520px) ---- */
 @media (max-width: 520px) {
@@ -222,9 +422,25 @@ button .cost { color: var(--muted); float: right; }
   .stat .value { font-size: 12px; }
 
   #hud-top { padding: 5px 6px; gap: 2px; }
-  #controls { padding: 6px 8px; gap: 6px; }
-  #controls button { min-width: 90px; font-size: 12px; padding: 7px 8px; }
+  #label-ai .who { display: none; }
+  #label-player .emblem { width: 38px; height: 38px; }
+  #label-player strong { font-size: 11px; }
+  #label-player small { font-size: 9.5px; }
+  #label-ai { font-size: 10px; padding: 4px 7px; }
+  .ages { grid-template-columns: 1fr 1fr; }
+  /* Le menu prend toute la place : la pastille d'âge lui laisse la sienne. */
+  #app:has(#overlay.active) #side-labels { visibility: hidden; }
+  .ages .emblem { max-width: 92px; }
+  /* Cinq boutons sur une ligne, prix en dessous ; l'aide clavier ne sert pas au doigt. */
+  #controls { padding: 6px; gap: 4px; flex-wrap: nowrap; align-items: stretch; }
+  #controls button { flex: 1 1 0; min-width: min-content; font-size: min(10.5px, 2.65vw); line-height: 1.15; padding: 4px 2px; text-align: center; }
+  #controls .cost { display: block; float: none; }
+  #controls .hint, #btn-rotate:disabled { display: none; }
 
+  .wide-only { display: none; }
+  .nowrap { white-space: nowrap; }
+  #person { left: 6px; right: 6px; bottom: calc(var(--bar, 72px) + 6px); width: auto; }
+  #overlay { inset: 80px 0 62px; }
   .modal { padding: 12px 14px; }
   .modal h2 { font-size: 15px; }
   button { font-size: 12px; padding: 7px 10px; }
